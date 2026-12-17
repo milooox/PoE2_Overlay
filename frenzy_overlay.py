@@ -163,6 +163,10 @@ class PoE2HelperApp:
         self.scanning_exp = False
         self.exp_hotkey_down = False
         self.exp_hide_after_id = None
+        self.exp_ov_visible = False
+        self.exp_ref_thumb = None
+        self.exp_ref_bbox = None
+        self.exp_watch_id = None
         self.trade_port = 18765
         self.trade_proc = None
         self.trade_cache: dict[str, tuple[float, float, str]] = {}  # norm -> (ts, div_val, price_str)
@@ -1164,6 +1168,13 @@ del "%~f0"
         self.exp_ov.withdraw()
 
     def _hide_exp_overlay(self) -> None:
+        self.exp_ov_visible = False
+        if self.exp_watch_id:
+            try:
+                self.root.after_cancel(self.exp_watch_id)
+            except Exception:
+                pass
+            self.exp_watch_id = None
         if self.exp_hide_after_id:
             try:
                 self.root.after_cancel(self.exp_hide_after_id)
@@ -1171,6 +1182,26 @@ del "%~f0"
                 pass
             self.exp_hide_after_id = None
         self.exp_ov.withdraw()
+
+    def _watch_exp_window_close(self) -> None:
+        if not self.exp_ov_visible or self.exp_ref_thumb is None or self.exp_ref_bbox is None:
+            return
+        try:
+            cur_im = ImageGrab.grab(bbox=self.exp_ref_bbox, all_screens=True).convert("L").resize((64, 64), Image.Resampling.BILINEAR)
+            cur = np.asarray(cur_im, dtype=np.float32)
+            ref = self.exp_ref_thumb
+            c_n = cur - cur.mean()
+            r_n = ref - ref.mean()
+            denom = float(np.sqrt(np.sum(c_n ** 2)) * np.sqrt(np.sum(r_n ** 2)))
+            corr = float(np.sum(c_n * r_n) / denom) if denom > 1e-6 else 0.0
+            if corr < 0.62:
+                self._hide_exp_overlay()
+                self._log("[Ekspedycja] Wykryto zamknięcie okna Ekspedycji — ukryto nakładkę.")
+                return
+        except Exception:
+            pass
+        if self.exp_ov_visible:
+            self.exp_watch_id = self.root.after(450, self._watch_exp_window_close)
 
     def _save_hotkey(self) -> None:
         self.cfg["exp_hotkey"] = self.var_hotkey.get()
@@ -1342,6 +1373,8 @@ del "%~f0"
             self.root.update_idletasks()
             time.sleep(0.06)
             grab = ImageGrab.grab(bbox=bbox, all_screens=True).convert("RGB")
+            self.exp_ref_thumb = np.asarray(grab.convert("L").resize((64, 64), Image.Resampling.BILINEAR), dtype=np.float32)
+            self.exp_ref_bbox = bbox
         except Exception as e:
             self._log(f"[Ekspedycja Błąd] {e}")
             self.scanning_exp = False
@@ -1504,6 +1537,13 @@ del "%~f0"
 
         self.exp_ov.deiconify()
         set_click_through(self.exp_hwnd, True)
+        self.exp_ov_visible = True
+        if self.exp_watch_id:
+            try:
+                self.root.after_cancel(self.exp_watch_id)
+            except Exception:
+                pass
+        self.exp_watch_id = self.root.after(500, self._watch_exp_window_close)
 
         if self.exp_hide_after_id:
             self.root.after_cancel(self.exp_hide_after_id)
