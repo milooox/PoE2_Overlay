@@ -8,8 +8,11 @@ python -m PyInstaller `
     --onedir `
     --noconsole `
     --noconfirm `
+    --icon "$Root\assets\app_icon.ico" `
+    --add-data "$Root\assets;assets" `
     --collect-all rapidocr_onnxruntime `
     --collect-all webview `
+    --collect-all customtkinter `
     --exclude-module torch `
     --exclude-module torchvision `
     --exclude-module torchaudio `
