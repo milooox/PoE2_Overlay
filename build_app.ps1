@@ -39,7 +39,9 @@ Compress-Archive -Path "$Stage\PoE2_Helper\*" -DestinationPath $ZipPath
 
 # Jeśli dist\PoE2_Helper nie jest zablokowane, aktualizujemy też lokalny folder zachowując dane użytkownika
 robocopy "$Stage\PoE2_Helper" "$Root\dist\PoE2_Helper" /E /IS /IT /R:1 /W:1 /XF config.json overlay.log /XD runes trade_session scan_logs | Out-Null
+if ($LASTEXITCODE -le 7) { $global:LASTEXITCODE = 0 }
 
 Write-Host "Gotowe!" -ForegroundColor Green
 Write-Host "Folder aplikacji: $Root\dist\PoE2_Helper\PoE2_Helper.exe"
 Write-Host "Czysta paczka do GitHub Release: $ZipPath"
+exit 0
