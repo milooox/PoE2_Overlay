@@ -65,6 +65,20 @@ class TestOverlayLogic(unittest.TestCase):
         self.assertEqual(fo.PoE2HelperApp._clean_trade_query("2xRunicAlloy"), ("Runic Alloy", 2))
         self.assertEqual(fo.PoE2HelperApp._clean_trade_query("1x Protective Alloy"), ("Protective Alloy", 1))
 
+    def test_extract_trade_query_handles_gem_prefixes(self) -> None:
+        self.assertEqual(
+            fo.PoE2HelperApp._extract_trade_query("Skill Level 20: Conductive Runes"),
+            ("Conductive Runes", 1, 20),
+        )
+        self.assertEqual(
+            fo.PoE2HelperApp._extract_trade_query("Support: Concussive Runes"),
+            ("Concussive Runes", 1, None),
+        )
+        self.assertEqual(
+            fo.PoE2HelperApp._extract_trade_query("Skill: Frostflame Nova"),
+            ("Frostflame Nova", 1, None),
+        )
+
     def test_single_key_hotkey_polls_until_app_closes(self) -> None:
         self.app.cfg["exp_hotkey_spec"] = [ord("Q"), False, False, False]
         self.app.exp_hotkey_down = False
