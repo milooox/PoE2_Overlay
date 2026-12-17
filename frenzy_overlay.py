@@ -1272,7 +1272,15 @@ del "%~f0"
                 self.ocr_engine = RapidOCR()
             return self.ocr_engine
 
-    def _scan_band_for_runes(self, grab: Image.Image, arr: np.ndarray, ry1: int, ry2: int, tx1: int) -> list[dict]:
+    def _scan_band_for_runes(
+        self,
+        grab: Image.Image,
+        arr: np.ndarray,
+        ry1: int,
+        ry2: int,
+        tx1: int,
+        fixed_grid: tuple[int, int, int] | None = None,
+    ) -> list[dict]:
         import cv2
         row_h = max(24, ry2 - ry1)
         band = arr[ry1:ry2, :max(10, tx1 - 8), :]
@@ -1293,81 +1301,126 @@ del "%~f0"
         x0_min = int(parchment_xs[0])
         ink_col = (mid < bg_lum - 28).mean(axis=0)
 
-        # Mierzymy rzeczywistą wysokość paska pergaminu po prawej stronie wiersza
+        # Mierzymy rzeczywistą wysokość i środek paska pergaminu po prawej stronie wiersza
         right_cols = np.where(col_mean > bg_lum * 0.90)[0]
         strip_h = row_h * 0.85
+        strip_cy = (ry1 + ry2) / 2.0
         if len(right_cols) > 5:
             empty_prof = gray[:, right_cols[-min(20, len(right_cols)):]].mean(axis=1)
             bright_rows = np.where(empty_prof > bg_lum * 0.78)[0]
             if len(bright_rows) >= 16:
                 strip_h = float(bright_rows[-1] - bright_rows[0] + 1)
+                strip_cy = ry1 + float(bright_rows[0] + bright_rows[-1]) / 2.0
 
-        w_min = max(18, int(strip_h * 0.80))
-        w_max = max(w_min + 2, int(strip_h * 1.04))
-        x0_hi = min(len(col_mean) - w_min, x0_min + max(6, int(strip_h * 0.45)))
-        best_score = -1e9
-        best_params = None
+        def _count_slots(x0_c: int, tw_c: int, step_c: int) -> int:
+            cnt = 0
+            for k in range(8):
+                sx = x0_c + k * step_c
+                ex = sx + tw_c
+                if ex >= len(col_mean):
+                    break
+                patch = mid[:, sx + 2:ex - 2]
+                if patch.size == 0:
+                    break
+                cw = max(4, patch.shape[1] // 4)
+                core = patch[:, cw:patch.shape[1] - cw] if patch.shape[1] > 2 * cw else patch
+                ink_ratio = float((core < bg_lum - 30).mean()) if core.size > 0 else 0.0
+                has_glyph = ink_ratio > 0.13 or (ink_ratio > 0.06 and float(core.std()) > 16.0)
+                if patch.mean() <= bg_lum * 0.55 or not has_glyph or ink_ratio >= 0.62:
+                    break
+                cnt += 1
+            return cnt
 
-        # Szukamy równomiernej siatki (x0, szerokość kafelka, krok) zamiast łączenia pojedynczych pików Sobela
-        for x0 in range(max(0, x0_min - 1), max(x0_min, x0_hi)):
-            for tw in range(w_min, w_max + 1):
-                g_min = max(3, int(tw * 0.14))
-                g_max = max(g_min + 1, int(tw * 0.34))
-                for gap in range(g_min, g_max + 1):
-                    step = tw + gap
-                    slot_scores = []
-                    for k in range(8):
-                        sx = x0 + k * step
-                        ex = sx + tw
-                        if ex >= len(col_mean):
-                            break
-                        patch = mid[:, sx + 2:ex - 2]
-                        if patch.size == 0:
-                            break
-                        cw = max(3, patch.shape[1] // 5)
-                        core = patch[:, cw:patch.shape[1] - cw] if patch.shape[1] > 2 * cw else patch
-                        ink_ratio = float((core < bg_lum - 28).mean()) if core.size > 0 else 0.0
-                        if patch.mean() <= bg_lum * 0.55 or ink_ratio <= 0.11:
-                            if slot_scores:
-                                emp_ink = float(ink_col[sx:min(len(col_mean), ex)].mean())
-                                slot_scores[-1] += (1.0 - emp_ink * 4.0) * 15.0
-                            break
-                        if ink_ratio >= 0.62:
-                            slot_scores = []
-                            break
-                        b_left = float(edge_col[max(0, sx - 1):min(len(edge_col), sx + 2)].max())
-                        b_right = float(edge_col[max(0, ex - 1):min(len(edge_col), ex + 2)].max())
-                        s = (b_left + b_right) * 0.5
-                        gx1 = ex + 1
-                        gx2 = min(len(col_mean), sx + step - 1)
-                        if gx2 > gx1:
-                            g_ink = float(ink_col[gx1:gx2].mean())
-                            g_lum = float(col_mean[gx1:gx2].mean()) / max(1.0, bg_lum)
-                            s += g_lum * 30.0 - g_ink * 120.0
-                        slot_scores.append(s)
-                    if len(slot_scores) >= 2:
-                        mean_score = float(np.mean(slot_scores)) - abs(tw - strip_h * 0.88) * 0.5
-                        if mean_score > best_score:
-                            best_score = mean_score
-                            best_params = (x0, tw, step, len(slot_scores))
+        if fixed_grid is not None:
+            x0, tw, step = fixed_grid
+            n_slots = _count_slots(x0, tw, step)
+            if n_slots < 1:
+                return []
+        else:
+            w_min = max(18, int(strip_h * 0.86))
+            w_max = max(w_min + 2, int(strip_h * 1.06))
+            x0_hi = min(len(col_mean) - w_min, x0_min + max(6, int(strip_h * 0.45)))
+            best_score = -1e9
+            best_params = None
 
-        if not best_params:
-            return []
-        x0, tw, step, n_slots = best_params
+            # Szukamy równomiernej siatki (x0, szerokość kafelka, krok) zamiast łączenia pojedynczych pików Sobela
+            for x0_c in range(max(0, x0_min - 1), max(x0_min, x0_hi)):
+                for tw_c in range(w_min, w_max + 1):
+                    g_min = max(3, int(tw_c * 0.14))
+                    g_max = max(g_min + 1, int(tw_c * 0.36))
+                    for gap in range(g_min, g_max + 1):
+                        step_c = tw_c + gap
+                        slot_scores = []
+                        for k in range(8):
+                            sx = x0_c + k * step_c
+                            ex = sx + tw_c
+                            if ex >= len(col_mean):
+                                break
+                            patch = mid[:, sx + 2:ex - 2]
+                            if patch.size == 0:
+                                break
+                            cw = max(4, patch.shape[1] // 4)
+                            core = patch[:, cw:patch.shape[1] - cw] if patch.shape[1] > 2 * cw else patch
+                            ink_ratio = float((core < bg_lum - 30).mean()) if core.size > 0 else 0.0
+                            has_glyph = ink_ratio > 0.13 or (ink_ratio > 0.06 and float(core.std()) > 16.0)
+                            if patch.mean() <= bg_lum * 0.55 or not has_glyph:
+                                if slot_scores:
+                                    emp_ink = float(ink_col[sx:min(len(col_mean), ex)].mean())
+                                    slot_scores[-1] += (1.0 - emp_ink * 4.0) * 15.0
+                                break
+                            if ink_ratio >= 0.62:
+                                slot_scores = []
+                                break
+                            b_left = float(edge_col[max(0, sx - 1):min(len(edge_col), sx + 2)].max())
+                            b_right = float(edge_col[max(0, ex - 1):min(len(edge_col), ex + 2)].max())
+                            s = (b_left + b_right) * 0.5
+                            gx1 = ex + 1
+                            gx2 = min(len(col_mean), sx + step_c - 1)
+                            if gx2 > gx1:
+                                g_ink = float(ink_col[gx1:gx2].mean())
+                                g_lum = float(col_mean[gx1:gx2].mean()) / max(1.0, bg_lum)
+                                s += g_lum * 30.0 - g_ink * 120.0
+                            slot_scores.append(s)
+                        if len(slot_scores) >= 2:
+                            mean_score = float(np.mean(slot_scores)) - abs(tw_c - strip_h * 0.94) * 0.5
+                            if mean_score > best_score:
+                                best_score = mean_score
+                                best_params = (x0_c, tw_c, step_c, len(slot_scores))
+
+            if not best_params:
+                return []
+            x0, tw, step, n_slots = best_params
+
         if n_slots > 8 or x0 > arr.shape[1] * 0.18:
             return []
+
+        # Przycinamy wysokość kafelka do kwadratu tw x tw wyśrodkowanego na pasku pergaminu
+        tile_y1 = max(0, int(round(strip_cy - tw / 2.0)))
+        tile_y2 = min(arr.shape[0], tile_y1 + tw)
 
         tiles = []
         for k in range(n_slots):
             a = x0 + k * step
             b = a + tw
-            crop_raw = grab.crop((a, ry1, b, ry2))
+            crop_raw = grab.crop((a, tile_y1, b, tile_y2))
             tile_img = crop_raw.convert("L").resize((32, 32), Image.Resampling.LANCZOS)
             name, score, cand = self._match_rune_tile(np.asarray(tile_img, dtype=np.float32))
-            tiles.append({"rect": (a, ry1, b, ry2), "name": name, "score": score, "cand": cand, "crop": crop_raw})
+            tiles.append({
+                "rect": (a, tile_y1, b, tile_y2),
+                "name": name,
+                "score": score,
+                "cand": cand,
+                "crop": crop_raw,
+                "grid": (x0, tw, step),
+            })
         return tiles
 
-    def _detect_rune_tiles_in_row(self, grab: Image.Image, text_rect: tuple[int, int, int, int]) -> list[dict]:
+    def _detect_rune_tiles_in_row(
+        self,
+        grab: Image.Image,
+        text_rect: tuple[int, int, int, int],
+        fixed_grid: tuple[int, int, int] | None = None,
+    ) -> list[dict]:
         tx1, ty1, tx2, ty2 = text_rect
         if tx1 <= int(grab.width * 0.40):
             return []
@@ -1376,13 +1429,35 @@ del "%~f0"
         row_h = max(24, int((ty2 - ty1) * 1.55))
         ry1 = max(0, yc - row_h // 2)
         ry2 = min(arr.shape[0], yc + row_h // 2)
-        tiles = self._scan_band_for_runes(grab, arr, ry1, ry2, tx1)
+        tiles = self._scan_band_for_runes(grab, arr, ry1, ry2, tx1, fixed_grid=fixed_grid)
         # Jeśli wiersz jest 2-linijkowy (np. Blazing Flux), szukamy run nieco wyżej nad tekstem (ale nie w nagłówku)
         if not tiles and ty1 > int(row_h * 1.7):
             ry1_up = max(0, ty1 - int(row_h * 1.05))
             ry2_up = max(ry1_up + 12, ty1)
-            tiles = self._scan_band_for_runes(grab, arr, ry1_up, ry2_up, tx1)
+            tiles = self._scan_band_for_runes(grab, arr, ry1_up, ry2_up, tx1, fixed_grid=fixed_grid)
         return tiles
+
+    def _detect_rune_rows_with_consensus(self, grab: Image.Image, rects: list[tuple[int, int, int, int]]) -> list[list[dict]]:
+        rows_tiles = [self._detect_rune_tiles_in_row(grab, r) for r in rects]
+        grids = [t[0]["grid"] for t in rows_tiles if t and len(t) >= 3 and "grid" in t[0]]
+        if not grids:
+            grids = [t[0]["grid"] for t in rows_tiles if t and "grid" in t[0]]
+        if not grids:
+            return rows_tiles
+        med_x0 = int(round(float(np.median([g[0] for g in grids]))))
+        med_tw = int(round(float(np.median([g[1] for g in grids]))))
+        med_step = int(round(float(np.median([g[2] for g in grids]))))
+        med_grid = (med_x0, med_tw, med_step)
+        refined = []
+        for r, tiles in zip(rects, rows_tiles):
+            if tiles and "grid" in tiles[0]:
+                gx0, gtw, gstep = tiles[0]["grid"]
+                if abs(gx0 - med_x0) > 2 or abs(gtw - med_tw) > 2 or abs(gstep - med_step) > 2:
+                    new_tiles = self._detect_rune_tiles_in_row(grab, r, fixed_grid=med_grid)
+                    refined.append(new_tiles if new_tiles else tiles)
+                    continue
+            refined.append(tiles)
+        return refined
 
     def _match_rune_tile(self, tile_arr: np.ndarray) -> tuple[str | None, float, str | None]:
         import cv2
@@ -1448,6 +1523,7 @@ del "%~f0"
                     f"=== SKAN {time.strftime('%Y-%m-%d %H:%M:%S')} | bbox={bbox} | trade_alive={trade_alive} | wzorce={len(self.rune_templates)} ==="
                 ]
 
+                valid_rows = []
                 for box, txt, score in (res or []):
                     if score < 0.55:
                         continue
@@ -1465,7 +1541,10 @@ del "%~f0"
                     xs = [p[0] for p in box]
                     ys = [p[1] for p in box]
                     rect = (int(min(xs)), int(min(ys)), int(max(xs)), int(max(ys)))
-                    row_tiles = self._detect_rune_tiles_in_row(grab, rect)
+                    valid_rows.append((score, t_clean, t_low, rect))
+
+                all_row_tiles = self._detect_rune_rows_with_consensus(grab, [vr[3] for vr in valid_rows])
+                for (score, t_clean, t_low, rect), row_tiles in zip(valid_rows, all_row_tiles):
                     rune_boxes.extend(row_tiles)
 
                     info = self.market.parse_and_price_line(t_clean)
@@ -1633,9 +1712,22 @@ del "%~f0"
         def on_key(event):
             if event.keysym in ("Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R"):
                 return
-            shift = bool(event.state & 0x0001)
-            ctrl = bool(event.state & 0x0004)
-            alt = bool(event.state & 0x20000) or bool(event.state & 0x0008)
+            u32 = ctypes.windll.user32
+            shift = bool((u32.GetAsyncKeyState(0x10) & 0x8000) or (event.state & 0x0001))
+            alt = bool(
+                (u32.GetAsyncKeyState(0x12) & 0x8000)
+                or (u32.GetAsyncKeyState(0xA4) & 0x8000)
+                or (u32.GetAsyncKeyState(0xA5) & 0x8000)
+                or (event.state & 0x20000)
+                or (event.state & 0x0008)
+            )
+            ralt = bool(u32.GetAsyncKeyState(0xA5) & 0x8000)
+            ctrl = bool((u32.GetAsyncKeyState(0x11) & 0x8000) or (event.state & 0x0004))
+            if ralt and not (u32.GetAsyncKeyState(0xA2) & 0x8000):
+                ctrl = False
+            vk = int(getattr(event, "keycode", 0) or 0)
+            if vk == 0 and len(event.keysym) == 1 and event.keysym.isalnum():
+                vk = ord(event.keysym.upper())
             parts = []
             if ctrl:
                 parts.append("Ctrl")
@@ -1646,48 +1738,65 @@ del "%~f0"
             parts.append(event.keysym.upper() if len(event.keysym) == 1 else event.keysym)
             label = " + ".join(parts)
             self.cfg["exp_hotkey"] = label
-            self.cfg["exp_hotkey_spec"] = [int(event.keycode), shift, alt, ctrl]
+            self.cfg["exp_hotkey_spec"] = [vk, shift, alt, ctrl]
             self._save_config()
             self.lbl_hotkey.configure(text=f"Skrót: {label}")
             self.btn_bind_hk.configure(text="⌨️ Zmień skrót", fg_color="#1b202c")
             self.root.unbind("<KeyPress>")
-            self._log(f"[Ekspedycja] Ustawiono własny skrót skanowania: {label}")
+            self._log(f"[Ekspedycja] Ustawiono własny skrót skanowania: {label} (vk={vk}, alt={alt}, ctrl={ctrl}, shift={shift})")
 
         self.root.bind("<KeyPress>", on_key)
 
     # ==================== SKRÓTY KLAWISZOWE ====================
     def _poll_hotkeys(self) -> None:
-        u32 = ctypes.windll.user32
-        if (u32.GetAsyncKeyState(0x79) & 0x8000) or (
-            (u32.GetAsyncKeyState(0x10) & 0x8000) and (u32.GetAsyncKeyState(0x4E) & 0x8000)
-        ):
-            self._quit()
-            return
+        try:
+            u32 = ctypes.windll.user32
+            if (u32.GetAsyncKeyState(0x79) & 0x8000) or (
+                (u32.GetAsyncKeyState(0x10) & 0x8000) and (u32.GetAsyncKeyState(0x4E) & 0x8000)
+            ):
+                self._quit()
+                return
 
-        if u32.GetAsyncKeyState(0x1B) & 0x8000:
-            self._hide_exp_overlay()
+            if u32.GetAsyncKeyState(0x1B) & 0x8000:
+                self._hide_exp_overlay()
 
-        spec = self.cfg.get("exp_hotkey_spec")
-        if isinstance(spec, list) and len(spec) == 4:
-            vk, need_shift, need_alt, need_ctrl = spec
-        else:
-            hk = self.cfg.get("exp_hotkey", "F8")
-            vk, need_shift, need_alt, need_ctrl = HOTKEY_MAP.get(hk, (0x77, False, False, False))
-        pressed = bool(u32.GetAsyncKeyState(vk) & 0x8000)
-        if pressed and need_shift and not (u32.GetAsyncKeyState(0x10) & 0x8000):
-            pressed = False
-        if pressed and need_alt and not (u32.GetAsyncKeyState(0x12) & 0x8000):
-            pressed = False
-        if pressed and need_ctrl and not (u32.GetAsyncKeyState(0x11) & 0x8000):
-            pressed = False
+            spec = self.cfg.get("exp_hotkey_spec")
+            if isinstance(spec, list) and len(spec) == 4 and int(spec[0] or 0) > 0:
+                vk, need_shift, need_alt, need_ctrl = int(spec[0]), bool(spec[1]), bool(spec[2]), bool(spec[3])
+            else:
+                hk = self.cfg.get("exp_hotkey", "F8")
+                vk, need_shift, need_alt, need_ctrl = HOTKEY_MAP.get(hk, (0x77, False, False, False))
 
-        if pressed and not self.exp_hotkey_down:
-            self.exp_hotkey_down = True
-            self._trigger_exp_scan()
-        elif not pressed:
-            self.exp_hotkey_down = False
+            pressed = bool(u32.GetAsyncKeyState(vk) & 0x8000)
+            if pressed and need_shift and not (
+                (u32.GetAsyncKeyState(0x10) & 0x8000)
+                or (u32.GetAsyncKeyState(0xA0) & 0x8000)
+                or (u32.GetAsyncKeyState(0xA1) & 0x8000)
+            ):
+                pressed = False
+            if pressed and need_alt and not (
+                (u32.GetAsyncKeyState(0x12) & 0x8000)
+                or (u32.GetAsyncKeyState(0xA4) & 0x8000)
+                or (u32.GetAsyncKeyState(0xA5) & 0x8000)
+            ):
+                pressed = False
+            if pressed and need_ctrl and not (
+                (u32.GetAsyncKeyState(0x11) & 0x8000)
+                or (u32.GetAsyncKeyState(0xA2) & 0x8000)
+                or (u32.GetAsyncKeyState(0xA3) & 0x8000)
+            ):
+                pressed = False
 
-        self.root.after(70, self._poll_hotkeys)
+            if pressed and not self.exp_hotkey_down:
+                self.exp_hotkey_down = True
+                self._trigger_exp_scan()
+            elif not pressed:
+                self.exp_hotkey_down = False
+        except Exception as e:
+            self._log(f"[Skrót] Błąd pętli skrótów: {e}")
+
+        if getattr(self, "running", True):
+            self.root.after(70, self._poll_hotkeys)
 
     def _quit(self) -> None:
         self.running = False
