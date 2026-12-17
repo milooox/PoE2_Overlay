@@ -58,6 +58,11 @@ class TestOverlayLogic(unittest.TestCase):
             self.assertGreaterEqual(t["rect"][0], 36)
             self.assertLessEqual(t["rect"][2], 130)
 
+    def test_clean_trade_query_splits_camelcase(self) -> None:
+        self.assertEqual(fo.PoE2HelperApp._clean_trade_query("1xPrismaticAlloy"), ("Prismatic Alloy", 1))
+        self.assertEqual(fo.PoE2HelperApp._clean_trade_query("2xRunicAlloy"), ("Runic Alloy", 2))
+        self.assertEqual(fo.PoE2HelperApp._clean_trade_query("1x Protective Alloy"), ("Protective Alloy", 1))
+
 
 if __name__ == "__main__":
     unittest.main()
