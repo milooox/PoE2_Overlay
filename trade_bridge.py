@@ -118,7 +118,13 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
         return False
 
     win.events.closing += on_closing
-    webview.start(private_mode=False, storage_path=storage_dir)
+    try:
+        webview.start(private_mode=False, storage_path=storage_dir, gui="edgechromium")
+    except Exception as e:
+        err_path = os.path.join(os.path.dirname(storage_dir), "trade_bridge_error.log")
+        with open(err_path, "w", encoding="utf-8") as ef:
+            ef.write(f"WebView2 error: {e}\n")
+        raise
 
 
 if __name__ == "__main__":

@@ -88,7 +88,7 @@ class MarketDatabase:
         if div_val >= 0.5:
             return f"{div_val:.2f} div"
         chaos_val = div_val * self.chaos_per_div
-        if chaos_val >= 1.0:
+        if chaos_val >= 0.95:
             return f"{chaos_val:.1f} chaos"
         ex_val = div_val * self.ex_per_div
         return f"{ex_val:.1f} ex"

@@ -202,7 +202,9 @@ class PoE2HelperApp:
             "use_custom_template": False,
             "exp_bbox": [0, 0, int(950 * s), int(1100 * s)],
             "exp_hotkey": "F8",
+            "exp_hotkey_spec": None,
             "exp_overlay_sec": 8,
+            "exp_pin": False,
             "rune_threshold": 0.62,
         }
 
@@ -574,13 +576,14 @@ class PoE2HelperApp:
         crow1.pack(fill="x", padx=14, pady=(2, 10))
         hk_box = ctk.CTkFrame(crow1, fg_color="transparent")
         hk_box.pack(side="left", padx=(0, 10))
-        ctk.CTkLabel(hk_box, text="Skrót klawiszowy:", font=("Segoe UI", 10), text_color="#9aa3b2").pack(anchor="w")
-        self.var_hotkey = tk.StringVar(value=self.cfg.get("exp_hotkey", "F8"))
-        ctk.CTkOptionMenu(
-            hk_box, variable=self.var_hotkey, values=list(HOTKEY_MAP.keys()), width=120, height=32,
-            fg_color="#0e1118", button_color="#232a38", button_hover_color="#303a4d",
-            command=lambda _v: self._save_hotkey(),
-        ).pack(pady=(2, 0))
+        self.lbl_hotkey = ctk.CTkLabel(hk_box, text=f"Skrót: {self.cfg.get('exp_hotkey', 'F8')}", font=("Segoe UI", 10, "bold"), text_color="#e5c158")
+        self.lbl_hotkey.pack(anchor="w")
+        self.btn_bind_hk = ctk.CTkButton(
+            hk_box, text="⌨️ Zmień skrót", width=120, height=30, corner_radius=8,
+            fg_color="#1b202c", hover_color="#2a3142", border_width=1, border_color="#8a6d3b",
+            command=self._start_hotkey_capture,
+        )
+        self.btn_bind_hk.pack(pady=(2, 0))
 
         ctk.CTkButton(
             crow1, text="▶  Skanuj teraz", height=42, corner_radius=10,
@@ -610,8 +613,14 @@ class PoE2HelperApp:
         crow3.pack(fill="x", padx=14, pady=(0, 12))
         self.lbl_rune_cnt = ctk.CTkLabel(crow3, text=f"Wzorce run: {len(self.rune_templates)}", text_color="#a3e4d7", font=("Segoe UI", 11))
         self.lbl_rune_cnt.pack(side="left")
+        self.var_exp_pin = tk.BooleanVar(value=bool(self.cfg.get("exp_pin", False)))
+        ctk.CTkCheckBox(
+            crow3, text="📌 Nie ukrywaj", variable=self.var_exp_pin,
+            checkbox_width=18, checkbox_height=18, fg_color="#1f8b4c", hover_color="#27ae60",
+            font=("Segoe UI", 11), command=self._toggle_exp_pin,
+        ).pack(side="right", padx=(8, 0))
         ctk.CTkButton(
-            crow3, text="Ukryj nakładkę", width=120, height=26, corner_radius=7,
+            crow3, text="Ukryj nakładkę", width=110, height=26, corner_radius=7,
             fg_color="#2c3342", hover_color="#3b4457", font=("Segoe UI", 11), command=self._hide_exp_overlay,
         ).pack(side="right")
 
@@ -1205,7 +1214,7 @@ del "%~f0"
                     cw = max(4, tile_patch.shape[1] // 5)
                     core = tile_patch[:, cw:tile_patch.shape[1] - cw] if tile_patch.shape[1] > 2 * cw else tile_patch
                     ink_ratio = float((core < bg_lum - 28).mean()) if core.size > 0 else 0.0
-                    if tile_patch.size > 0 and tile_patch.mean() > bg_lum * 0.55 and ink_ratio > 0.075:
+                    if tile_patch.size > 0 and tile_patch.mean() > bg_lum * 0.55 and 0.075 < ink_ratio < 0.62:
                         found = (a, b, j)
                         break
                 elif w > int(row_h * 1.12):
@@ -1219,11 +1228,14 @@ del "%~f0"
                 i = j + 1
             else:
                 i += 1
+        # Odrzucamy fałszywe wiersze z poziomych linii podziału (zbyt dużo kafelków lub start daleko od lewej)
+        if len(tiles) > 8 or (tiles and tiles[0]["rect"][0] > arr.shape[1] * 0.18):
+            return []
         return tiles
 
     def _detect_rune_tiles_in_row(self, grab: Image.Image, text_rect: tuple[int, int, int, int]) -> list[dict]:
         tx1, ty1, tx2, ty2 = text_rect
-        if tx1 < 40:
+        if tx1 <= int(grab.width * 0.40):
             return []
         arr = np.asarray(grab)
         yc = (ty1 + ty2) // 2
@@ -1437,8 +1449,10 @@ del "%~f0"
 
         if self.exp_hide_after_id:
             self.root.after_cancel(self.exp_hide_after_id)
-        sec = int(self.cfg.get("exp_overlay_sec", 8))
-        self.exp_hide_after_id = self.root.after(sec * 1000, self._hide_exp_overlay)
+            self.exp_hide_after_id = None
+        if not self.cfg.get("exp_pin", False):
+            sec = int(self.cfg.get("exp_overlay_sec", 8))
+            self.exp_hide_after_id = self.root.after(sec * 1000, self._hide_exp_overlay)
 
         self._log(f"[Ekspedycja] Wyceniono: {len(priced)} | Runy: {rec_cnt} ok, {unrec_cnt} nie rozpoznano.")
 
@@ -1455,6 +1469,43 @@ del "%~f0"
         webbrowser.open("https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast")
         self._log(f"Skopiowano '{name}' i otwarto PoE 2 Trade (wklej Ctrl+V).")
 
+    def _toggle_exp_pin(self) -> None:
+        self.cfg["exp_pin"] = bool(self.var_exp_pin.get())
+        self._save_config()
+        if self.cfg["exp_pin"] and self.exp_hide_after_id:
+            self.root.after_cancel(self.exp_hide_after_id)
+            self.exp_hide_after_id = None
+        self._log(f"[Ekspedycja] Auto-ukrywanie nakładki: {'WYŁĄCZONE (przypięta)' if self.cfg['exp_pin'] else 'WŁĄCZONE'}")
+
+    def _start_hotkey_capture(self) -> None:
+        self.btn_bind_hk.configure(text="Naciśnij klawisz...", fg_color="#8a4412")
+        self.root.focus_force()
+
+        def on_key(event):
+            if event.keysym in ("Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R"):
+                return
+            shift = bool(event.state & 0x0001)
+            ctrl = bool(event.state & 0x0004)
+            alt = bool(event.state & 0x20000) or bool(event.state & 0x0008)
+            parts = []
+            if ctrl:
+                parts.append("Ctrl")
+            if alt:
+                parts.append("Alt")
+            if shift:
+                parts.append("Shift")
+            parts.append(event.keysym.upper() if len(event.keysym) == 1 else event.keysym)
+            label = " + ".join(parts)
+            self.cfg["exp_hotkey"] = label
+            self.cfg["exp_hotkey_spec"] = [int(event.keycode), shift, alt, ctrl]
+            self._save_config()
+            self.lbl_hotkey.configure(text=f"Skrót: {label}")
+            self.btn_bind_hk.configure(text="⌨️ Zmień skrót", fg_color="#1b202c")
+            self.root.unbind("<KeyPress>")
+            self._log(f"[Ekspedycja] Ustawiono własny skrót skanowania: {label}")
+
+        self.root.bind("<KeyPress>", on_key)
+
     # ==================== SKRÓTY KLAWISZOWE ====================
     def _poll_hotkeys(self) -> None:
         u32 = ctypes.windll.user32
@@ -1467,8 +1518,12 @@ del "%~f0"
         if u32.GetAsyncKeyState(0x1B) & 0x8000:
             self._hide_exp_overlay()
 
-        hk = self.cfg.get("exp_hotkey", "F8")
-        vk, need_shift, need_alt, need_ctrl = HOTKEY_MAP.get(hk, (0x77, False, False, False))
+        spec = self.cfg.get("exp_hotkey_spec")
+        if isinstance(spec, list) and len(spec) == 4:
+            vk, need_shift, need_alt, need_ctrl = spec
+        else:
+            hk = self.cfg.get("exp_hotkey", "F8")
+            vk, need_shift, need_alt, need_ctrl = HOTKEY_MAP.get(hk, (0x77, False, False, False))
         pressed = bool(u32.GetAsyncKeyState(vk) & 0x8000)
         if pressed and need_shift and not (u32.GetAsyncKeyState(0x10) & 0x8000):
             pressed = False

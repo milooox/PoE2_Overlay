@@ -12,6 +12,8 @@ python -m PyInstaller `
     --add-data "$Root\assets;assets" `
     --collect-all rapidocr_onnxruntime `
     --collect-all webview `
+    --collect-all pythonnet `
+    --collect-all clr_loader `
     --collect-all customtkinter `
     --exclude-module torch `
     --exclude-module torchvision `
