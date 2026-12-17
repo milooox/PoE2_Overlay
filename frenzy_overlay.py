@@ -1341,17 +1341,22 @@ del "%~f0"
             if n_slots < 1:
                 return []
         else:
-            w_min = max(18, int(strip_h * 0.90))
-            w_max = max(w_min + 2, int(strip_h * 0.98))
-            x0_hi = min(len(col_mean) - w_min, x0_min + max(6, int(strip_h * 0.45)))
+            win_w = arr.shape[1]
+            w_min = max(18, int(strip_h * 0.88), int(win_w * 0.052))
+            w_max = min(max(w_min + 2, int(strip_h * 0.98)), max(w_min + 2, int(win_w * 0.058)))
+            s_min = max(22, int(win_w * 0.068))
+            s_max = max(s_min + 2, int(win_w * 0.075))
+            x0_hi = min(len(col_mean) - w_min, x0_min + max(6, int(strip_h * 0.38)))
             best_score = -1e9
             best_params = None
 
             # Szukamy równomiernej siatki (x0, szerokość kafelka, krok) zamiast łączenia pojedynczych pików Sobela
             for x0_c in range(max(0, x0_min - 1), max(x0_min, x0_hi)):
                 for tw_c in range(w_min, w_max + 1):
-                    g_min = max(7, int(round(tw_c * 0.25)))
-                    g_max = max(g_min + 2, int(round(tw_c * 0.35)))
+                    g_min = max(7, int(round(tw_c * 0.25)), s_min - tw_c)
+                    g_max = min(max(g_min + 1, int(round(tw_c * 0.35))), s_max - tw_c)
+                    if g_max < g_min:
+                        continue
                     for gap in range(g_min, g_max + 1):
                         step_c = tw_c + gap
                         slot_scores = []
@@ -1375,11 +1380,12 @@ del "%~f0"
                             gx2 = min(len(col_mean), sx + step_c - 1)
                             if gx2 > gx1:
                                 g_ink = float(ink_col[gx1:gx2].mean())
+                                g_ink_max = float(ink_col[gx1:gx2].max())
                                 g_lum = float(col_mean[gx1:gx2].mean()) / max(1.0, bg_lum)
-                                s += g_lum * 30.0 - g_ink * 120.0
+                                s += g_lum * 30.0 - g_ink * 120.0 - g_ink_max * 50.0
                             slot_scores.append(s)
                         if len(slot_scores) >= 2:
-                            mean_score = float(np.mean(slot_scores)) - abs(tw_c - strip_h * 0.94) * 0.5
+                            mean_score = float(np.mean(slot_scores)) - abs(tw_c - strip_h * 0.91) * 0.6
                             if mean_score > best_score:
                                 best_score = mean_score
                                 best_params = (x0_c, tw_c, step_c, len(slot_scores))
