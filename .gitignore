@@ -14,7 +14,6 @@ overlay.log
 *.log
 scan_logs/
 trade_session/
-runes/*.png
-!runes/.gitkeep
+# Domyślne wzorce run trzymamy w repozytorium
 _update_tmp/
 _apply_update.bat
