@@ -1,6 +1,8 @@
 import os
 import sys
 import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -62,6 +64,44 @@ class TestOverlayLogic(unittest.TestCase):
         self.assertEqual(fo.PoE2HelperApp._clean_trade_query("1xPrismaticAlloy"), ("Prismatic Alloy", 1))
         self.assertEqual(fo.PoE2HelperApp._clean_trade_query("2xRunicAlloy"), ("Runic Alloy", 2))
         self.assertEqual(fo.PoE2HelperApp._clean_trade_query("1x Protective Alloy"), ("Protective Alloy", 1))
+
+    def test_single_key_hotkey_polls_until_app_closes(self) -> None:
+        self.app.cfg["exp_hotkey_spec"] = [ord("Q"), False, False, False]
+        self.app.exp_hotkey_down = False
+        self.app.hotkeys_active = True
+        self.app.running = False
+        self.app.root = Mock()
+        self.app._trigger_exp_scan = Mock()
+        self.app._hide_exp_overlay = Mock()
+        self.app._log = Mock()
+
+        user32 = Mock()
+        user32.GetAsyncKeyState.side_effect = lambda vk: 0x8000 if vk == ord("Q") else 0
+        with patch.object(fo.ctypes, "windll", SimpleNamespace(user32=user32), create=True):
+            self.app._poll_hotkeys()
+
+        self.app._trigger_exp_scan.assert_called_once_with()
+        self.app.root.after.assert_called_once_with(70, self.app._poll_hotkeys)
+
+    def test_hotkey_capture_accepts_a_single_unmodified_key(self) -> None:
+        self.app.cfg = {}
+        self.app.btn_bind_hk = Mock()
+        self.app.lbl_hotkey = Mock()
+        self.app._save_config = Mock()
+        self.app._log = Mock()
+        self.app.root = Mock()
+        captured = {}
+        self.app.root.bind.side_effect = lambda _sequence, callback: captured.setdefault("callback", callback)
+        user32 = Mock()
+        user32.GetAsyncKeyState.return_value = 0
+
+        with patch.object(fo.ctypes, "windll", SimpleNamespace(user32=user32), create=True):
+            self.app._start_hotkey_capture()
+            captured["callback"](SimpleNamespace(keysym="q", keycode=ord("Q"), state=0))
+
+        self.assertEqual(self.app.cfg["exp_hotkey_spec"], [ord("Q"), False, False, False])
+        self.assertEqual(self.app.cfg["exp_hotkey"], "Q")
+        self.app._save_config.assert_called_once_with()
 
 
 if __name__ == "__main__":
