@@ -1,0 +1,20 @@
+# Python / build artifacts
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+*.exe
+*.zip
+
+# User runtime data & logs
+config.json
+custom_frenzy.png
+overlay.log
+*.log
+scan_logs/
+trade_session/
+runes/*.png
+!runes/.gitkeep
+_update_tmp/
+_apply_update.bat

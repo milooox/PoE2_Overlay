@@ -1,0 +1,1368 @@
+import base64
+import ctypes
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+import webbrowser
+import zipfile
+import tkinter as tk
+from tkinter import messagebox, scrolledtext, simpledialog, ttk
+from PIL import Image, ImageDraw, ImageGrab, ImageTk
+import numpy as np
+
+from market_prices import EXPEDITION_RUNE_TIERS, MarketDatabase
+
+APP_VERSION = "1.0.0"
+
+FRENZY_TEMPLATE_B64 = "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"
+BUILTIN_RUNE_B64 = {"Opulent": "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", "Power": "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", "Bond": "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", "Time": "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", "Death": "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", "Rebirth": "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"}
+
+# Windows API constants
+GWL_EXSTYLE = -20
+WS_EX_LAYERED = 0x00080000
+WS_EX_TRANSPARENT = 0x00000020
+WS_EX_TOPMOST = 0x00000008
+WS_EX_NOACTIVATE = 0x08000000
+WS_EX_TOOLWINDOW = 0x00000080
+
+HOTKEY_MAP = {
+    "F8": (0x77, False, False, False),
+    "F7": (0x76, False, False, False),
+    "F6": (0x75, False, False, False),
+    "F9": (0x78, False, False, False),
+    "Shift + E": (0x45, True, False, False),
+    "Alt + E": (0x45, False, True, False),
+    "Ctrl + E": (0x45, False, False, True),
+}
+
+
+def enable_dpi_awareness() -> None:
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+
+def get_app_dir() -> str:
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def get_screen_size() -> tuple[int, int]:
+    u32 = ctypes.windll.user32
+    return int(u32.GetSystemMetrics(0)), int(u32.GetSystemMetrics(1))
+
+
+def set_click_through(hwnd: int, enable: bool) -> None:
+    u32 = ctypes.windll.user32
+    style = u32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+    if enable:
+        style |= WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+    else:
+        style = (style & ~WS_EX_TRANSPARENT) | WS_EX_TOPMOST | WS_EX_TOOLWINDOW
+    u32.SetWindowLongW(hwnd, GWL_EXSTYLE, style)
+
+
+class RegionSelector(tk.Toplevel):
+    """Pełnoekranowy selektor prostokąta myszką."""
+
+    def __init__(self, master: tk.Misc, title_text: str, on_done):
+        super().__init__(master)
+        self.on_done = on_done
+        sw, sh = get_screen_size()
+        self.overrideredirect(True)
+        self.attributes("-topmost", True)
+        self.attributes("-alpha", 0.35)
+        self.configure(bg="black", cursor="crosshair")
+        self.geometry(f"{sw}x{sh}+0+0")
+
+        self.canvas = tk.Canvas(self, bg="black", highlightthickness=0)
+        self.canvas.pack(fill="both", expand=True)
+        self.canvas.create_text(
+            sw // 2,
+            60,
+            text=f"{title_text}\n(Przeciągnij myszką prostokąt | ESC = anuluj)",
+            fill="#2ecc71",
+            font=("Segoe UI", 18, "bold"),
+            justify="center",
+        )
+
+        self.start_x = 0
+        self.start_y = 0
+        self.rect_id = None
+
+        self.canvas.bind("<ButtonPress-1>", self._on_press)
+        self.canvas.bind("<B1-Motion>", self._on_drag)
+        self.canvas.bind("<ButtonRelease-1>", self._on_release)
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.focus_force()
+
+    def _on_press(self, event) -> None:
+        self.start_x = event.x_root
+        self.start_y = event.y_root
+        if self.rect_id:
+            self.canvas.delete(self.rect_id)
+        self.rect_id = self.canvas.create_rectangle(
+            self.start_x, self.start_y, self.start_x, self.start_y,
+            outline="#2ecc71", width=3
+        )
+
+    def _on_drag(self, event) -> None:
+        if self.rect_id:
+            self.canvas.coords(self.rect_id, self.start_x, self.start_y, event.x_root, event.y_root)
+
+    def _on_release(self, event) -> None:
+        x1, x2 = sorted([int(self.start_x), int(event.x_root)])
+        y1, y2 = sorted([int(self.start_y), int(event.y_root)])
+        self.destroy()
+        if x2 - x1 >= 10 and y2 - y1 >= 10:
+            self.on_done((x1, y1, x2, y2))
+
+
+class PoE2HelperApp:
+    def __init__(self) -> None:
+        enable_dpi_awareness()
+        self.app_dir = get_app_dir()
+        self.config_path = os.path.join(self.app_dir, "config.json")
+        self.log_path = os.path.join(self.app_dir, "overlay.log")
+        self.custom_tpl_path = os.path.join(self.app_dir, "custom_frenzy.png")
+        self.runes_dir = os.path.join(self.app_dir, "runes")
+        self.scan_logs_dir = os.path.join(self.app_dir, "scan_logs")
+        self.trade_session_dir = os.path.join(self.app_dir, "trade_session")
+        os.makedirs(self.runes_dir, exist_ok=True)
+        os.makedirs(self.scan_logs_dir, exist_ok=True)
+
+        self.sw, self.sh = get_screen_size()
+        self.ui_scale = self.sh / 1440.0
+
+        self.cfg = self._load_config()
+        self.running = False
+        self.edit_mode = False
+        self.last_log_tick = 0.0
+        self.locked_scale = None
+        self.templates = self._build_templates()
+        self.rune_templates = self._load_rune_templates()
+
+        # Moduł Ekspedycji & Rynku + Trade Bridge
+        self.market = MarketDatabase()
+        self.ocr_engine = None
+        self.ocr_lock = threading.Lock()
+        self.scanning_exp = False
+        self.exp_hotkey_down = False
+        self.exp_hide_after_id = None
+        self.trade_port = 18765
+        self.trade_proc = None
+        self.trade_cache: dict[str, tuple[float, float, str]] = {}  # norm -> (ts, div_val, price_str)
+
+        self.root = tk.Tk()
+        self.root.title(f"PoE2 Helper v{APP_VERSION} (Frenzy + Ekspedycja + Runy + PoE Trade)")
+        self.root.configure(bg="#181a1f")
+        self.root.geometry("630x725")
+        self.root.resizable(False, False)
+        self.root.protocol("WM_DELETE_WINDOW", self._quit)
+
+        self._build_ui()
+        self._build_overlay_window()
+        self._build_exp_overlay_window()
+
+        self._log(f"Start: ekran {self.sw}x{self.sh}, wzorce run={len(self.rune_templates)}")
+        self._refresh_market_async()
+        # Auto-odświeżanie poe.ninja co 15 minut (900000 ms)
+        self.root.after(900000, self._auto_refresh_market_loop)
+        self.root.after(70, self._poll_hotkeys)
+        self.root.after(1200, self._maybe_autostart_trade_bridge)
+
+    def _default_config(self) -> dict:
+        s = self.ui_scale
+        return {
+            "scan_bbox": [0, 0, int(900 * s), int(150 * s)],
+            "target_x": int(1310 * (self.sw / 2560.0)),
+            "target_y": int(1055 * (self.sh / 1440.0)),
+            "zoom": 1.8,
+            "alpha": 0.92,
+            "threshold": 0.62,
+            "fps": 18,
+            "use_custom_template": False,
+            "exp_bbox": [0, 0, int(950 * s), int(1100 * s)],
+            "exp_hotkey": "F8",
+            "exp_overlay_sec": 8,
+            "rune_threshold": 0.62,
+        }
+
+    def _load_config(self) -> dict:
+        cfg = self._default_config()
+        if os.path.exists(self.config_path):
+            try:
+                with open(self.config_path, "r", encoding="utf-8") as f:
+                    cfg.update(json.load(f))
+            except Exception:
+                pass
+        return cfg
+
+    def _save_config(self) -> None:
+        try:
+            with open(self.config_path, "w", encoding="utf-8") as f:
+                json.dump(self.cfg, f, indent=2)
+        except Exception as e:
+            self._log(f"Błąd zapisu config.json: {e}")
+
+    def _build_templates(self) -> list[tuple[float, np.ndarray, np.ndarray, float]]:
+        out = []
+        if self.cfg.get("use_custom_template") and os.path.exists(self.custom_tpl_path):
+            try:
+                im = Image.open(self.custom_tpl_path).convert("RGB")
+                arr = np.asarray(im, dtype=np.float32)
+                norm = arr - arr.mean()
+                denom = float(np.sqrt(np.sum(norm ** 2)))
+                out.append((1.0, arr, norm, denom))
+                return out
+            except Exception:
+                pass
+
+        base_img = Image.open(io.BytesIO(base64.b64decode(FRENZY_TEMPLATE_B64))).convert("RGB")
+        scales = sorted(set([
+            round(self.ui_scale * 0.92, 3),
+            round(self.ui_scale, 3),
+            round(self.ui_scale * 1.08, 3),
+        ]))
+        for sc in scales:
+            w = max(12, int(round(base_img.width * sc)))
+            h = max(10, int(round(base_img.height * sc)))
+            resized = base_img.resize((w, h), Image.Resampling.LANCZOS)
+            arr = np.asarray(resized, dtype=np.float32)
+            norm = arr - arr.mean()
+            denom = float(np.sqrt(np.sum(norm ** 2)))
+            out.append((sc, arr, norm, denom))
+        return out
+
+    def _load_rune_templates(self) -> dict[str, np.ndarray]:
+        for rname, rb64 in BUILTIN_RUNE_B64.items():
+            p = os.path.join(self.runes_dir, f"{rname}.png")
+            if not os.path.exists(p):
+                try:
+                    with open(p, "wb") as f:
+                        f.write(base64.b64decode(rb64))
+                except Exception:
+                    pass
+
+        loaded: dict[str, np.ndarray] = {}
+        for fname in os.listdir(self.runes_dir):
+            if fname.lower().endswith((".png", ".jpg", ".jpeg")):
+                rname = os.path.splitext(fname)[0]
+                try:
+                    im = Image.open(os.path.join(self.runes_dir, fname)).convert("L").resize((32, 32), Image.Resampling.LANCZOS)
+                    loaded[rname] = np.asarray(im, dtype=np.float32)
+                except Exception:
+                    pass
+        return loaded
+
+    def _log(self, msg: str) -> None:
+        ts = time.strftime("%H:%M:%S")
+        line = f"[{ts}] {msg}"
+        try:
+            with open(self.log_path, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except Exception:
+            pass
+        if hasattr(self, "log_box"):
+            self.log_box.configure(state="normal")
+            self.log_box.insert("end", line + "\n")
+            lines = int(self.log_box.index("end-1c").split(".")[0])
+            if lines > 220:
+                self.log_box.delete("1.0", "50.0")
+            self.log_box.see("end")
+            self.log_box.configure(state="disabled")
+
+    def _build_ui(self) -> None:
+        style = ttk.Style()
+        style.theme_use("clam")
+        style.configure("TFrame", background="#181a1f")
+        style.configure("TLabelframe", background="#181a1f", foreground="#e6e6e6")
+        style.configure("TLabelframe.Label", background="#181a1f", foreground="#2ecc71", font=("Segoe UI", 10, "bold"))
+        style.configure("TLabel", background="#181a1f", foreground="#dcdcdc", font=("Segoe UI", 9))
+        style.configure("TNotebook", background="#181a1f", borderwidth=0)
+        style.configure("TNotebook.Tab", background="#252830", foreground="#dcdcdc", padding=[14, 6], font=("Segoe UI", 10, "bold"))
+        style.map("TNotebook.Tab", background=[("selected", "#2ecc71")], foreground=[("selected", "#101216")])
+
+        nb = ttk.Notebook(self.root)
+        top_bar = ttk.Frame(self.root)
+        top_bar.pack(fill="x", padx=8, pady=(6, 0))
+        ttk.Label(top_bar, text=f"Wersja: v{APP_VERSION}", foreground="#95a5a6", font=("Segoe UI", 9, "bold")).pack(side="left")
+        tk.Button(
+            top_bar, text="🔄 Aktualizuj", bg="#2980b9", fg="white", font=("Segoe UI", 8, "bold"),
+            relief="flat", padx=10, pady=2, command=self._check_update_async
+        ).pack(side="right", padx=(6, 0))
+        tk.Button(
+            top_bar, text="⚙️ Repo GitHub", bg="#34495e", fg="white", font=("Segoe UI", 8),
+            relief="flat", padx=8, pady=2, command=self._set_github_repo
+        ).pack(side="right")
+
+        nb.pack(fill="both", expand=True, padx=6, pady=6)
+
+        self.tab_frenzy = ttk.Frame(nb)
+        self.tab_exp = ttk.Frame(nb)
+        nb.add(self.tab_frenzy, text="⚡ Frenzy Overlay")
+        nb.add(self.tab_exp, text="💰 Ekspedycja & PoE Trade")
+
+        self._build_frenzy_tab()
+        self._build_expedition_tab()
+
+    # ==================== ZAKŁADKA 1: FRENZY ====================
+    def _build_frenzy_tab(self) -> None:
+        pad = {"padx": 8, "pady": 5}
+
+        top = ttk.Frame(self.tab_frenzy)
+        top.pack(fill="x", **pad)
+        self.btn_toggle = tk.Button(
+            top, text="▶ Uruchom nakładkę", bg="#27ae60", fg="white",
+            font=("Segoe UI", 10, "bold"), relief="flat", padx=12, pady=6,
+            command=self._toggle_running
+        )
+        self.btn_toggle.pack(side="left", fill="x", expand=True, padx=(0, 6))
+
+        self.btn_edit = tk.Button(
+            top, text="✋ Przesuń okienko", bg="#2980b9", fg="white",
+            font=("Segoe UI", 10, "bold"), relief="flat", padx=12, pady=6,
+            command=self._toggle_edit_mode
+        )
+        self.btn_edit.pack(side="left")
+
+        f_scan = ttk.Labelframe(self.tab_frenzy, text="1. Obszar paska buffów (skąd czytać)")
+        f_scan.pack(fill="x", **pad)
+        row1 = ttk.Frame(f_scan)
+        row1.pack(fill="x", padx=8, pady=5)
+        tk.Button(
+            row1, text="🎯 Zaznacz obszar buffów myszką", bg="#34495e", fg="white",
+            relief="flat", padx=8, pady=4, command=self._select_scan_area
+        ).pack(side="left", padx=(0, 6))
+        tk.Button(
+            row1, text="Auto (ekran)", bg="#34495e", fg="white",
+            relief="flat", padx=8, pady=4, command=self._auto_scan_area
+        ).pack(side="left")
+
+        row2 = ttk.Frame(f_scan)
+        row2.pack(fill="x", padx=8, pady=(0, 6))
+        self.var_bbox = [tk.IntVar(value=v) for v in self.cfg["scan_bbox"]]
+        for lbl, var in zip(["X1:", "Y1:", "X2:", "Y2:"], self.var_bbox):
+            ttk.Label(row2, text=lbl).pack(side="left", padx=(0, 2))
+            tk.Entry(row2, textvariable=var, width=6, bg="#252830", fg="white", insertbackground="white", relief="flat").pack(side="left", padx=(0, 8))
+        tk.Button(
+            row2, text="Zastosuj", bg="#2c3e50", fg="white", relief="flat", padx=8,
+            command=self._apply_bbox_entries
+        ).pack(side="left")
+
+        f_tpl = ttk.Labelframe(self.tab_frenzy, text="2. Wykrywanie ikony Frenzy Charge")
+        f_tpl.pack(fill="x", **pad)
+        trow = ttk.Frame(f_tpl)
+        trow.pack(fill="x", padx=8, pady=5)
+        tk.Button(
+            trow, text="📸 Zaznacz własną ikonę Frenzy", bg="#34495e", fg="white",
+            relief="flat", padx=8, pady=4, command=self._select_custom_template
+        ).pack(side="left", padx=(0, 6))
+        tk.Button(
+            trow, text="Domyślny wzorzec", bg="#34495e", fg="white",
+            relief="flat", padx=8, pady=4, command=self._reset_template
+        ).pack(side="left")
+
+        self.var_thresh = tk.DoubleVar(value=self.cfg["threshold"])
+        self._add_slider(f_tpl, "Próg dopasowania:", self.var_thresh, 0.45, 0.85, 0.01)
+
+        f_disp = ttk.Labelframe(self.tab_frenzy, text="3. Wygląd i pozycja wyświetlania")
+        f_disp.pack(fill="x", **pad)
+        prow = ttk.Frame(f_disp)
+        prow.pack(fill="x", padx=8, pady=4)
+        self.var_tx = tk.IntVar(value=self.cfg["target_x"])
+        self.var_ty = tk.IntVar(value=self.cfg["target_y"])
+        ttk.Label(prow, text="Pozycja X:").pack(side="left")
+        tk.Entry(prow, textvariable=self.var_tx, width=6, bg="#252830", fg="white", relief="flat").pack(side="left", padx=(4, 12))
+        ttk.Label(prow, text="Pozycja Y:").pack(side="left")
+        tk.Entry(prow, textvariable=self.var_ty, width=6, bg="#252830", fg="white", relief="flat").pack(side="left", padx=(4, 12))
+        tk.Button(prow, text="Ustaw", bg="#2c3e50", fg="white", relief="flat", padx=8, command=self._apply_pos_entries).pack(side="left")
+
+        self.var_alpha = tk.DoubleVar(value=self.cfg["alpha"])
+        self.var_zoom = tk.DoubleVar(value=self.cfg["zoom"])
+        self.var_fps = tk.IntVar(value=self.cfg["fps"])
+        self._add_slider(f_disp, "Przezroczystość:", self.var_alpha, 0.20, 1.00, 0.02)
+        self._add_slider(f_disp, "Powiększenie (Zoom):", self.var_zoom, 1.0, 3.0, 0.1)
+        self._add_slider(f_disp, "Odświeżanie (FPS):", self.var_fps, 5, 30, 1)
+
+        f_log = ttk.Labelframe(self.tab_frenzy, text="4. Logi (zapisywane do overlay.log)")
+        f_log.pack(fill="both", expand=True, **pad)
+        lbar = ttk.Frame(f_log)
+        lbar.pack(fill="x", padx=8, pady=(2, 2))
+        ttk.Label(lbar, text="Zamykanie: F10 lub Shift + N").pack(side="left")
+        tk.Button(lbar, text="📋 Kopiuj logi", bg="#2c3e50", fg="white", relief="flat", padx=8, command=self._copy_logs).pack(side="right")
+
+        self.log_box = scrolledtext.ScrolledText(
+            f_log, height=7, bg="#101216", fg="#a3e4d7", font=("Consolas", 8),
+            relief="flat", state="disabled"
+        )
+        self.log_box.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+
+    # ==================== ZAKŁADKA 2: EKSPEDYCJA & TRADE ====================
+    def _build_expedition_tab(self) -> None:
+        pad = {"padx": 8, "pady": 5}
+
+        f_mkt = ttk.Labelframe(self.tab_exp, text="1. Rynek poe.ninja (co 15 min) + Logowanie PoE Trade")
+        f_mkt.pack(fill="x", **pad)
+        mrow = ttk.Frame(f_mkt)
+        mrow.pack(fill="x", padx=8, pady=4)
+        self.lbl_market = ttk.Label(mrow, text="Ładowanie cen z poe.ninja...")
+        self.lbl_market.pack(side="left", fill="x", expand=True)
+        tk.Button(
+            mrow, text="🔄 Odśwież poe.ninja", bg="#2980b9", fg="white", relief="flat", padx=8, pady=4,
+            command=self._refresh_market_async
+        ).pack(side="right")
+
+        trow = ttk.Frame(f_mkt)
+        trow.pack(fill="x", padx=8, pady=(0, 6))
+        self.btn_trade_login = tk.Button(
+            trow, text="🔑 Zaloguj się do PoE Trade (dla Uników / Alloyów)", bg="#d35400", fg="white",
+            font=("Segoe UI", 9, "bold"), relief="flat", padx=10, pady=4,
+            command=self._open_trade_login
+        )
+        self.btn_trade_login.pack(side="left", padx=(0, 8))
+        self.lbl_trade_status = ttk.Label(trow, text="PoE Trade: niepołączono", foreground="#e67e22")
+        self.lbl_trade_status.pack(side="left")
+
+        f_ctrl = ttk.Labelframe(self.tab_exp, text="2. Skaner Ekspedycji i Grafik Run")
+        f_ctrl.pack(fill="x", **pad)
+
+        crow1 = ttk.Frame(f_ctrl)
+        crow1.pack(fill="x", padx=8, pady=5)
+        ttk.Label(crow1, text="Skrót:").pack(side="left", padx=(0, 4))
+        self.var_hotkey = tk.StringVar(value=self.cfg.get("exp_hotkey", "F8"))
+        cb = ttk.Combobox(crow1, textvariable=self.var_hotkey, values=list(HOTKEY_MAP.keys()), state="readonly", width=10)
+        cb.pack(side="left", padx=(0, 10))
+        cb.bind("<<ComboboxSelected>>", lambda _e: self._save_hotkey())
+
+        tk.Button(
+            crow1, text="🔍 Skanuj teraz", bg="#27ae60", fg="white", font=("Segoe UI", 9, "bold"),
+            relief="flat", padx=10, pady=4, command=self._trigger_exp_scan
+        ).pack(side="left", padx=(0, 6))
+        tk.Button(
+            crow1, text="Ukryj nakładkę", bg="#7f8c8d", fg="white", relief="flat", padx=8, pady=4,
+            command=self._hide_exp_overlay
+        ).pack(side="left")
+
+        crow2 = ttk.Frame(f_ctrl)
+        crow2.pack(fill="x", padx=8, pady=(0, 6))
+        tk.Button(
+            crow2, text="🎯 Zaznacz okno Ekspedycji", bg="#34495e", fg="white",
+            relief="flat", padx=8, pady=4, command=self._select_exp_area
+        ).pack(side="left", padx=(0, 6))
+        tk.Button(
+            crow2, text="📸 Dodaj symbol runy", bg="#8e44ad", fg="white",
+            relief="flat", padx=8, pady=4, command=self._capture_new_rune
+        ).pack(side="left", padx=(0, 6))
+        tk.Button(
+            crow2, text="📋 Logi skanu", bg="#2c3e50", fg="white",
+            relief="flat", padx=8, pady=4, command=self._open_scan_logs
+        ).pack(side="left", padx=(0, 8))
+        self.lbl_rune_cnt = ttk.Label(crow2, text=f"Wzorce run: {len(self.rune_templates)}")
+        self.lbl_rune_cnt.pack(side="left")
+
+        f_res = ttk.Labelframe(self.tab_exp, text="3. Wyniki skanu (poe.ninja + automatyczny PoE Trade + Runy)")
+        f_res.pack(fill="both", expand=True, **pad)
+
+        cols = ("name", "price", "cat")
+        self.tree = ttk.Treeview(f_res, columns=cols, show="headings", height=11)
+        self.tree.heading("name", text="Przedmiot / Runa")
+        self.tree.heading("price", text="Wartość / Tier")
+        self.tree.heading("cat", text="Źródło")
+        self.tree.column("name", width=270)
+        self.tree.column("price", width=130, anchor="center")
+        self.tree.column("cat", width=140, anchor="center")
+        self.tree.pack(fill="both", expand=True, padx=8, pady=(6, 4))
+
+        brow = ttk.Frame(f_res)
+        brow.pack(fill="x", padx=8, pady=(0, 6))
+        tk.Button(
+            brow, text="🌐 Szukaj zaznaczonego na PoE Trade (kopiuje nazwę)", bg="#8e44ad", fg="white",
+            relief="flat", padx=10, pady=4, command=self._open_selected_on_trade
+        ).pack(side="left")
+
+        f_tips = ttk.Labelframe(self.tab_exp, text="Ściągawka Run Ekspedycji (1.0)")
+        f_tips.pack(fill="x", **pad)
+        ttk.Label(
+            f_tips,
+            text="S-Tier (Złoto): Opulent, Power  |  A-Tier: Bond, Time, Death, Soul, Oath\n"
+                 "Zaloguj się raz przez '🔑 Zaloguj się do PoE Trade' i schowaj okno — itemy z rynku wycenią się same!",
+            foreground="#f1c40f"
+        ).pack(anchor="w", padx=8, pady=5)
+
+    def _add_slider(self, parent, label_text: str, var, frm: float, to: float, res: float) -> None:
+        fr = ttk.Frame(parent)
+        fr.pack(fill="x", padx=8, pady=2)
+        ttk.Label(fr, text=label_text).pack(anchor="w")
+        tk.Scale(
+            fr, variable=var, from_=frm, to=to, resolution=res, orient="horizontal",
+            bg="#181a1f", fg="white", troughcolor="#2c3e50", highlightthickness=0,
+            command=lambda _v: self._on_slider_change()
+        ).pack(fill="x")
+
+    def _on_slider_change(self) -> None:
+        self.cfg["alpha"] = round(float(self.var_alpha.get()), 2)
+        self.cfg["zoom"] = round(float(self.var_zoom.get()), 2)
+        self.cfg["threshold"] = round(float(self.var_thresh.get()), 2)
+        self.cfg["fps"] = int(self.var_fps.get())
+        self.overlay.attributes("-alpha", self.cfg["alpha"])
+        self._update_overlay_geometry()
+        self._save_config()
+
+    # ==================== NAKŁADKA FRENZY ====================
+    def _build_overlay_window(self) -> None:
+        self.overlay = tk.Toplevel(self.root)
+        self.overlay.overrideredirect(True)
+        self.overlay.attributes("-topmost", True)
+        self.overlay.attributes("-alpha", self.cfg["alpha"])
+        self.overlay.configure(bg="black")
+
+        self.ov_label = tk.Label(
+            self.overlay, bg="black", fg="#2ecc71", font=("Segoe UI", 10, "bold"),
+            bd=0, highlightthickness=2, highlightbackground="#2ecc71"
+        )
+        self.ov_label.pack(fill="both", expand=True)
+
+        self.ov_label.bind("<ButtonPress-1>", self._ov_drag_start)
+        self.ov_label.bind("<B1-Motion>", self._ov_drag_move)
+        self._drag_off = (0, 0)
+        self.ov_photo = None
+        self.ov_visible = False
+
+        self.overlay.update_idletasks()
+        self.ov_hwnd = ctypes.windll.user32.GetParent(self.overlay.winfo_id())
+        set_click_through(self.ov_hwnd, True)
+        self._update_overlay_geometry()
+        self.overlay.withdraw()
+
+    def _tile_dims(self) -> tuple[int, int, int]:
+        sc = self.locked_scale if self.locked_scale else self.ui_scale
+        half_w = int(round(44 * sc))
+        top = int(round(8 * sc))
+        bottom = int(round(136 * sc))
+        return half_w, top, bottom
+
+    def _update_overlay_geometry(self) -> None:
+        half_w, top, bottom = self._tile_dims()
+        zoom = float(self.cfg["zoom"])
+        out_w = max(40, int(round((half_w * 2) * zoom)))
+        out_h = max(40, int(round((bottom - top) * zoom)))
+        px = int(self.cfg["target_x"]) - out_w // 2
+        py = int(self.cfg["target_y"]) - out_h // 2
+        self.out_w, self.out_h = out_w, out_h
+        self.overlay.geometry(f"{out_w}x{out_h}+{px}+{py}")
+
+    def _ov_drag_start(self, event) -> None:
+        if self.edit_mode:
+            self._drag_off = (event.x, event.y)
+
+    def _ov_drag_move(self, event) -> None:
+        if not self.edit_mode:
+            return
+        nx = self.overlay.winfo_x() + (event.x - self._drag_off[0])
+        ny = self.overlay.winfo_y() + (event.y - self._drag_off[1])
+        self.overlay.geometry(f"{self.out_w}x{self.out_h}+{nx}+{ny}")
+        cx = nx + self.out_w // 2
+        cy = ny + self.out_h // 2
+        self.cfg["target_x"] = cx
+        self.cfg["target_y"] = cy
+        self.var_tx.set(cx)
+        self.var_ty.set(cy)
+        self._save_config()
+
+    def _toggle_edit_mode(self) -> None:
+        self.edit_mode = not self.edit_mode
+        if self.edit_mode:
+            self.btn_edit.configure(text="✔ Zapisz pozycję", bg="#e67e22")
+            self.ov_label.configure(image="", text="PRZECIĄGNIJ\nFRENZY\nTUTAJ")
+            self.ov_photo = None
+            self.overlay.deiconify()
+            set_click_through(self.ov_hwnd, False)
+            self.ov_visible = True
+        else:
+            self.btn_edit.configure(text="✋ Przesuń okienko", bg="#2980b9")
+            self.ov_label.configure(text="")
+            set_click_through(self.ov_hwnd, True)
+            if not self.running:
+                self.overlay.withdraw()
+                self.ov_visible = False
+
+    def _select_scan_area(self) -> None:
+        RegionSelector(self.root, "Zaznacz obszar paska buffów (lewy górny róg)", self._on_scan_selected)
+
+    def _on_scan_selected(self, bbox: tuple[int, int, int, int]) -> None:
+        self.cfg["scan_bbox"] = list(bbox)
+        for v, val in zip(self.var_bbox, bbox):
+            v.set(val)
+        self._save_config()
+
+    def _auto_scan_area(self) -> None:
+        bbox = [0, 0, int(900 * self.ui_scale), int(150 * self.ui_scale)]
+        self.cfg["scan_bbox"] = bbox
+        for v, val in zip(self.var_bbox, bbox):
+            v.set(val)
+        self._save_config()
+
+    def _apply_bbox_entries(self) -> None:
+        self.cfg["scan_bbox"] = [v.get() for v in self.var_bbox]
+        self._save_config()
+
+    def _apply_pos_entries(self) -> None:
+        self.cfg["target_x"] = self.var_tx.get()
+        self.cfg["target_y"] = self.var_ty.get()
+        self._update_overlay_geometry()
+        self._save_config()
+
+    def _select_custom_template(self) -> None:
+        RegionSelector(self.root, "Zaznacz samą zieloną ikonę Frenzy Charge", self._on_tpl_selected)
+
+    def _on_tpl_selected(self, bbox: tuple[int, int, int, int]) -> None:
+        img = ImageGrab.grab(bbox=bbox, all_screens=True).convert("RGB")
+        img.save(self.custom_tpl_path)
+        self.cfg["use_custom_template"] = True
+        self._save_config()
+        self.templates = self._build_templates()
+        self.locked_scale = None
+
+    def _reset_template(self) -> None:
+        self.cfg["use_custom_template"] = False
+        self._save_config()
+        self.templates = self._build_templates()
+        self.locked_scale = None
+
+    def _copy_logs(self) -> None:
+        txt = self.log_box.get("1.0", "end-1c")
+        self.root.clipboard_clear()
+        self.root.clipboard_append(txt)
+
+    def _toggle_running(self) -> None:
+        self.running = not self.running
+        if self.running:
+            if self.edit_mode:
+                self._toggle_edit_mode()
+            self.btn_toggle.configure(text="⏹ Zatrzymaj nakładkę", bg="#c0392b")
+            self.root.after(40, self._tick)
+        else:
+            self.btn_toggle.configure(text="▶ Uruchom nakładkę", bg="#27ae60")
+            if not self.edit_mode:
+                self.overlay.withdraw()
+                self.ov_visible = False
+
+    def _find_frenzy(self, scan_img: Image.Image) -> tuple[Image.Image | None, float, tuple[int, int] | None]:
+        arr = np.asarray(scan_img, dtype=np.float32)
+        h_img, w_img, _ = arr.shape
+        best_score = -1.0
+        best_info = None
+        thresh = float(self.cfg["threshold"])
+
+        tpl_list = self.templates
+        if self.locked_scale is not None:
+            matched = [t for t in self.templates if t[0] == self.locked_scale]
+            if matched:
+                tpl_list = matched
+
+        for sc, tpl, tpl_norm, tpl_denom in tpl_list:
+            th, tw, _ = tpl.shape
+            if h_img < th or w_img < tw:
+                continue
+            y_end = max(1, h_img - th + 1)
+            y_limit = min(y_end, max(10, int(h_img * 0.55)))
+            for y in range(0, y_limit, 2):
+                for x in range(0, w_img - tw + 1, 2):
+                    patch = arr[y:y + th, x:x + tw, :]
+                    if patch[:, :, 1].mean() < patch[:, :, 0].mean() + 3.5:
+                        continue
+                    if patch[:, :, 1].mean() < patch[:, :, 2].mean() + 3.5:
+                        continue
+                    p_norm = patch - patch.mean()
+                    denom = float(np.sqrt(np.sum(p_norm ** 2))) * tpl_denom
+                    if denom < 1e-6:
+                        continue
+                    score = float(np.sum(p_norm * tpl_norm) / denom)
+                    if score > best_score:
+                        best_score = score
+                        best_info = (sc, x + tw // 2, y)
+
+        if best_info is None or best_score < thresh:
+            return None, best_score, None
+
+        sc, cx, cy = best_info
+        self.locked_scale = sc
+        half_w, top_off, bot_off = self._tile_dims()
+        tile_top = max(0, cy - int(round(18 * sc)))
+        tile_bot = min(h_img, tile_top + (bot_off - top_off))
+        left = max(0, cx - half_w)
+        right = min(w_img, cx + half_w)
+        return scan_img.crop((left, tile_top, right, tile_bot)), best_score, (cx, cy)
+
+    def _tick(self) -> None:
+        if not self.running:
+            return
+        try:
+            bbox = tuple(self.cfg["scan_bbox"])
+            grab = ImageGrab.grab(bbox=bbox, all_screens=True)
+            crop, score, pos = self._find_frenzy(grab)
+
+            now = time.time()
+            if now - self.last_log_tick >= 2.0:
+                self.last_log_tick = now
+                if crop is not None:
+                    self._log(f"[OK] Frenzy score={score:.2f} pos={pos}")
+                else:
+                    self._log(f"[--] Brak Frenzy | max_score={score:.2f}")
+
+            if not self.edit_mode:
+                if crop is None:
+                    if self.ov_visible:
+                        self.overlay.withdraw()
+                        self.ov_visible = False
+                else:
+                    self._update_overlay_geometry()
+                    resized = crop.resize((self.out_w, self.out_h), Image.Resampling.LANCZOS)
+                    photo = ImageTk.PhotoImage(resized)
+                    self.ov_label.configure(image=photo, text="")
+                    self.ov_photo = photo
+                    if not self.ov_visible:
+                        self.overlay.deiconify()
+                        set_click_through(self.ov_hwnd, True)
+                        self.ov_visible = True
+        except Exception as e:
+            self._log(f"[BŁĄD] {e}")
+
+        interval_ms = max(25, int(1000 / max(1, int(self.cfg["fps"]))))
+        self.root.after(interval_ms, self._tick)
+
+    # ==================== TRADE BRIDGE (LOGOWANIE POE TRADE) ====================
+    def _is_trade_bridge_alive(self) -> bool:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.trade_port}/ping", timeout=1) as r:
+                return r.status == 200
+        except Exception:
+            return False
+
+    def _maybe_autostart_trade_bridge(self) -> None:
+        eb_dir = os.path.join(self.trade_session_dir, "EBWebView")
+        if os.path.isdir(eb_dir) and not self._is_trade_bridge_alive():
+            if getattr(sys, "frozen", False):
+                cmd = [sys.executable, "--trade-bridge", str(self.trade_port), self.trade_session_dir, "0"]
+            else:
+                cmd = [sys.executable, os.path.abspath(__file__), "--trade-bridge", str(self.trade_port), self.trade_session_dir, "0"]
+            self.trade_proc = subprocess.Popen(cmd)
+            self.lbl_trade_status.configure(text="PoE Trade: uruchamianie sesji w tle...", foreground="#f1c40f")
+            self.root.after(2500, self._check_trade_bridge_status)
+
+    def _check_trade_bridge_status(self) -> None:
+        if self._is_trade_bridge_alive():
+            self.lbl_trade_status.configure(text="PoE Trade: połączono (auto-wycena aktywna)", foreground="#2ecc71")
+        else:
+            self.lbl_trade_status.configure(text="PoE Trade: niepołączono", foreground="#e67e22")
+
+    def _open_trade_login(self) -> None:
+        if self._is_trade_bridge_alive():
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{self.trade_port}/show", timeout=2)
+                return
+            except Exception:
+                pass
+
+        if getattr(sys, "frozen", False):
+            cmd = [sys.executable, "--trade-bridge", str(self.trade_port), self.trade_session_dir, "1"]
+        else:
+            cmd = [sys.executable, os.path.abspath(__file__), "--trade-bridge", str(self.trade_port), self.trade_session_dir, "1"]
+
+        self.trade_proc = subprocess.Popen(cmd)
+        self.lbl_trade_status.configure(text="PoE Trade: otwarte (zaloguj się i zamknij/schowaj okno)", foreground="#2ecc71")
+        self._log("Otwarto okno logowania PoE Trade — po zalogowaniu zamknij je (schowa się w tle).")
+
+    def _set_github_repo(self) -> str | None:
+        cur = self.cfg.get("github_repo", "")
+        repo = simpledialog.askstring(
+            "Repozytorium GitHub",
+            "Podaj adres repozytorium w formacie: nick/nazwa-repo\n(np. milooox/poe2-helper):",
+            initialvalue=cur,
+            parent=self.root,
+        )
+        if repo is None:
+            return None
+        repo = repo.strip().replace("https://github.com/", "").strip("/")
+        if "/" not in repo:
+            messagebox.showerror("Błąd", "Niepoprawny format. Użyj: nick/nazwa-repo")
+            return None
+        self.cfg["github_repo"] = repo
+        self._save_config()
+        self._log(f"[Updater] Ustawiono repozytorium: {repo}")
+        return repo
+
+    @staticmethod
+    def _parse_ver(v: str) -> tuple[int, ...]:
+        nums = [int(x) for x in re.findall(r"\d+", v)]
+        return tuple(nums) if nums else (0,)
+
+    def _check_update_async(self) -> None:
+        repo = self.cfg.get("github_repo", "").strip()
+        if not repo:
+            repo = self._set_github_repo()
+            if not repo:
+                return
+
+        self._log(f"[Updater] Sprawdzanie aktualizacji w github.com/{repo}...")
+
+        def worker():
+            try:
+                api_url = f"https://api.github.com/repos/{repo}/releases/latest"
+                req = urllib.request.Request(api_url, headers={"User-Agent": "PoE2-Helper-Updater"})
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    rel = json.loads(resp.read().decode("utf-8"))
+                tag = str(rel.get("tag_name", "")).strip()
+                if not tag:
+                    raise RuntimeError("Brak wydań (Releases) w repozytorium.")
+
+                if self._parse_ver(tag) <= self._parse_ver(APP_VERSION):
+                    self.root.after(0, lambda: messagebox.showinfo("Aktualizacja", f"Masz już najnowszą wersję (v{APP_VERSION})."))
+                    return
+
+                dl_url = None
+                for asset in rel.get("assets", []):
+                    if str(asset.get("name", "")).lower().endswith(".zip"):
+                        dl_url = asset.get("browser_download_url")
+                        break
+                if not dl_url:
+                    dl_url = rel.get("zipball_url")
+                if not dl_url:
+                    raise RuntimeError("Wydanie nie zawiera pliku ZIP.")
+
+                def ask_and_install():
+                    if messagebox.askyesno("Dostępna aktualizacja", f"Dostępna nowa wersja {tag} (obecna: v{APP_VERSION}).\nPobrać i zaktualizować teraz?"):
+                        threading.Thread(target=lambda: self._download_and_apply_update(dl_url, tag), daemon=True).start()
+
+                self.root.after(0, ask_and_install)
+            except Exception as e:
+                self.root.after(0, lambda err=str(e): messagebox.showerror("Błąd aktualizacji", f"Nie udało się sprawdzić aktualizacji:\n{err}"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _download_and_apply_update(self, dl_url: str, tag: str) -> None:
+        try:
+            self.root.after(0, lambda: self._log(f"[Updater] Pobieranie {tag}..."))
+            upd_dir = os.path.join(self.app_dir, "_update_tmp")
+            if os.path.isdir(upd_dir):
+                shutil.rmtree(upd_dir, ignore_errors=True)
+            os.makedirs(upd_dir, exist_ok=True)
+            zip_path = os.path.join(upd_dir, "update.zip")
+
+            req = urllib.request.Request(dl_url, headers={"User-Agent": "PoE2-Helper-Updater"})
+            with urllib.request.urlopen(req, timeout=60) as resp, open(zip_path, "wb") as out:
+                shutil.copyfileobj(resp, out)
+
+            ext_dir = os.path.join(upd_dir, "ext")
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                zf.extractall(ext_dir)
+
+            # Jeśli ZIP z GitHuba ma jeden folder nadrzędny, wchodzimy do środka
+            entries = os.listdir(ext_dir)
+            src_dir = ext_dir
+            if len(entries) == 1 and os.path.isdir(os.path.join(ext_dir, entries[0])):
+                src_dir = os.path.join(ext_dir, entries[0])
+
+            bat_path = os.path.join(self.app_dir, "_apply_update.bat")
+            launch_cmd = f'start "" "{sys.executable}"' if getattr(sys, "frozen", False) else f'start "" "{sys.executable}" "{os.path.abspath(__file__)}"'
+            bat = f"""@echo off
+timeout /t 2 /nobreak >nul
+robocopy "{src_dir}" "{self.app_dir}" /E /IS /IT /XF config.json overlay.log _apply_update.bat /XD runes trade_session scan_logs _update_tmp >nul
+rmdir /s /q "{upd_dir}"
+{launch_cmd}
+del "%~f0"
+"""
+            with open(bat_path, "w", encoding="utf-8") as bf:
+                bf.write(bat)
+
+            subprocess.Popen(["cmd", "/c", bat_path], creationflags=subprocess.CREATE_NO_WINDOW)
+            self.root.after(200, self._quit)
+        except Exception as e:
+            self.root.after(0, lambda err=str(e): messagebox.showerror("Błąd aktualizacji", f"Nie udało się pobrać/zainstalować:\n{err}"))
+
+    def _open_scan_logs(self) -> None:
+        os.makedirs(self.scan_logs_dir, exist_ok=True)
+        try:
+            os.startfile(self.scan_logs_dir)
+        except Exception as e:
+            self._log(f"[Logi] Nie udało się otworzyć folderu: {e}")
+
+    def _query_trade_bridge(self, item_name: str, diag_out: list[str] | None = None) -> tuple[float, str] | None:
+        if not self._is_trade_bridge_alive():
+            if diag_out is not None:
+                diag_out.append(f"TradeBridge offline dla '{item_name}'")
+            return None
+        nkey = item_name.lower().strip()
+        now = time.time()
+        if nkey in self.trade_cache and now - self.trade_cache[nkey][0] < 900:
+            _, dval, pstr = self.trade_cache[nkey]
+            if diag_out is not None:
+                diag_out.append(f"TradeCache '{item_name}' -> {pstr}")
+            return dval, pstr
+
+        try:
+            q = urllib.parse.quote(item_name)
+            url = f"http://127.0.0.1:{self.trade_port}/lookup?q={q}"
+            with urllib.request.urlopen(url, timeout=12) as r:
+                data = json.loads(r.read().decode("utf-8"))
+            if data.get("error"):
+                if diag_out is not None:
+                    diag_out.append(f"Trade ERR '{item_name}': {data.get('error')} | {data.get('detail', '')}")
+                return None
+            prices = data.get("prices") or []
+            if not prices:
+                if diag_out is not None:
+                    diag_out.append(f"Trade 0 ofert '{item_name}' (total={data.get('total', 0)})")
+                return None
+            p = prices[0]
+            div_val = self.market.trade_price_to_div(float(p["amount"]), str(p["currency"]))
+            pstr = self.market.format_price(div_val)
+            self.trade_cache[nkey] = (now, div_val, pstr)
+            if diag_out is not None:
+                diag_out.append(f"Trade OK '{item_name}': {p['amount']} {p['currency']} -> {pstr} (total={data.get('total', 0)})")
+            return div_val, pstr
+        except Exception as e:
+            if diag_out is not None:
+                diag_out.append(f"Trade EXC '{item_name}': {e}")
+            return None
+
+    # ==================== EKSPEDYCJA & SKANER RUN ====================
+    def _build_exp_overlay_window(self) -> None:
+        self.exp_ov = tk.Toplevel(self.root)
+        self.exp_ov.overrideredirect(True)
+        self.exp_ov.attributes("-topmost", True)
+        self.exp_ov.attributes("-alpha", 0.92)
+        self.exp_ov.configure(bg="#010101")
+        self.exp_ov.attributes("-transparentcolor", "#010101")
+
+        self.exp_canvas = tk.Canvas(self.exp_ov, bg="#010101", highlightthickness=0)
+        self.exp_canvas.pack(fill="both", expand=True)
+        self.exp_ov.update_idletasks()
+        self.exp_hwnd = ctypes.windll.user32.GetParent(self.exp_ov.winfo_id())
+        set_click_through(self.exp_hwnd, True)
+        self.exp_ov.withdraw()
+
+    def _hide_exp_overlay(self) -> None:
+        if self.exp_hide_after_id:
+            try:
+                self.root.after_cancel(self.exp_hide_after_id)
+            except Exception:
+                pass
+            self.exp_hide_after_id = None
+        self.exp_ov.withdraw()
+
+    def _save_hotkey(self) -> None:
+        self.cfg["exp_hotkey"] = self.var_hotkey.get()
+        self._save_config()
+
+    def _select_exp_area(self) -> None:
+        RegionSelector(self.root, "Zaznacz okno Ekspedycji / Runeshape / Sklepu", self._on_exp_selected)
+
+    def _on_exp_selected(self, bbox: tuple[int, int, int, int]) -> None:
+        self.cfg["exp_bbox"] = list(bbox)
+        self._save_config()
+
+    def _capture_new_rune(self) -> None:
+        RegionSelector(self.root, "Zaznacz dokładnie jeden kwadracik runy", self._on_new_rune_captured)
+
+    def _on_new_rune_captured(self, bbox: tuple[int, int, int, int]) -> None:
+        img = ImageGrab.grab(bbox=bbox, all_screens=True).convert("RGB")
+        name = simpledialog.askstring("Nazwa runy", "Podaj nazwę runy (np. Opulent, Power, Bond, Oath):", parent=self.root)
+        if not name or not name.strip():
+            return
+        clean_name = re.sub(r"[^a-zA-Z0-9_-]", "", name.strip())
+        if not clean_name:
+            return
+        save_path = os.path.join(self.runes_dir, f"{clean_name}.png")
+        img.save(save_path)
+        self.rune_templates = self._load_rune_templates()
+        self.lbl_rune_cnt.configure(text=f"Wzorce run: {len(self.rune_templates)}")
+        self._log(f"Dodano symbol runy '{clean_name}'.")
+
+    def _auto_refresh_market_loop(self) -> None:
+        self._refresh_market_async()
+        self.root.after(900000, self._auto_refresh_market_loop)
+
+    def _refresh_market_async(self) -> None:
+        self.lbl_market.configure(text="Pobieranie cen z poe.ninja...")
+        def worker():
+            try:
+                count = self.market.refresh()
+                msg = f"poe.ninja: {count} itemów | 1 div = {self.market.ex_per_div:.0f} ex = {self.market.chaos_per_div:.1f} chaos"
+                self.root.after(0, lambda: self.lbl_market.configure(text=msg))
+                self.root.after(0, lambda: self._log(f"[Rynek] {msg}"))
+            except Exception as e:
+                self.root.after(0, lambda: self.lbl_market.configure(text=f"Błąd pobierania: {e}"))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _get_ocr(self):
+        with self.ocr_lock:
+            if self.ocr_engine is None:
+                from rapidocr_onnxruntime import RapidOCR
+                self.ocr_engine = RapidOCR()
+            return self.ocr_engine
+
+    def _scan_band_for_runes(self, grab: Image.Image, arr: np.ndarray, ry1: int, ry2: int, tx1: int) -> list[dict]:
+        import cv2
+        row_h = max(24, ry2 - ry1)
+        band = arr[ry1:ry2, :max(10, tx1 - 8), :]
+        if band.size == 0:
+            return []
+        pad_y = max(2, row_h // 7)
+        gray = cv2.cvtColor(band, cv2.COLOR_RGB2GRAY).astype(np.float32)
+        mid = gray[pad_y:max(pad_y + 4, row_h - pad_y), :]
+        gx = np.abs(cv2.Sobel(mid, cv2.CV_32F, 1, 0, ksize=3))
+        edge_col = gx.mean(axis=0)
+
+        # Wykrywamy początek jasnego pergaminu (pomijamy ciemną okładkę książki z lewej)
+        row_lum = mid.mean(axis=0)
+        bg_lum = float(np.percentile(row_lum, 85))
+        parchment_xs = np.where(row_lum > bg_lum * 0.72)[0]
+        if len(parchment_xs) == 0:
+            return []
+        x0_min = int(parchment_xs[0]) + 2
+
+        eth = max(10.0, float(np.percentile(edge_col[x0_min:], 65)))
+        peaks = [x for x in range(x0_min, len(edge_col)) if edge_col[x] > eth]
+        merged_b = []
+        for p in peaks:
+            if not merged_b or p - merged_b[-1] > 3:
+                merged_b.append(p)
+
+        tiles = []
+        i = 0
+        while i < len(merged_b):
+            a = merged_b[i]
+            if tiles and a - tiles[-1]["rect"][2] > int(row_h * 0.55):
+                break
+            found = None
+            for j in range(i + 1, len(merged_b)):
+                b = merged_b[j]
+                w = b - a
+                if int(row_h * 0.72) <= w <= int(row_h * 1.12):
+                    tile_patch = mid[:, a + 2:b - 2]
+                    cw = max(4, tile_patch.shape[1] // 5)
+                    core = tile_patch[:, cw:tile_patch.shape[1] - cw] if tile_patch.shape[1] > 2 * cw else tile_patch
+                    ink_ratio = float((core < bg_lum - 28).mean()) if core.size > 0 else 0.0
+                    if tile_patch.size > 0 and tile_patch.mean() > bg_lum * 0.55 and ink_ratio > 0.075:
+                        found = (a, b, j)
+                        break
+                elif w > int(row_h * 1.12):
+                    break
+            if found:
+                a, b, j = found
+                crop_raw = grab.crop((a, ry1, b, ry2))
+                tile_img = crop_raw.convert("L").resize((32, 32), Image.Resampling.LANCZOS)
+                name, score, cand = self._match_rune_tile(np.asarray(tile_img, dtype=np.float32))
+                tiles.append({"rect": (a, ry1, b, ry2), "name": name, "score": score, "cand": cand, "crop": crop_raw})
+                i = j + 1
+            else:
+                i += 1
+        return tiles
+
+    def _detect_rune_tiles_in_row(self, grab: Image.Image, text_rect: tuple[int, int, int, int]) -> list[dict]:
+        tx1, ty1, tx2, ty2 = text_rect
+        if tx1 < 40:
+            return []
+        arr = np.asarray(grab)
+        yc = (ty1 + ty2) // 2
+        row_h = max(24, int((ty2 - ty1) * 1.55))
+        ry1 = max(0, yc - row_h // 2)
+        ry2 = min(arr.shape[0], yc + row_h // 2)
+        tiles = self._scan_band_for_runes(grab, arr, ry1, ry2, tx1)
+        # Jeśli wiersz jest 2-linijkowy (np. Blazing Flux), szukamy run nieco wyżej nad tekstem (ale nie w nagłówku)
+        if not tiles and ty1 > int(row_h * 1.7):
+            ry1_up = max(0, ty1 - int(row_h * 1.05))
+            ry2_up = max(ry1_up + 12, ty1)
+            tiles = self._scan_band_for_runes(grab, arr, ry1_up, ry2_up, tx1)
+        return tiles
+
+    def _match_rune_tile(self, tile_arr: np.ndarray) -> tuple[str | None, float, str | None]:
+        t_norm = tile_arr - tile_arr.mean()
+        t_denom = float(np.sqrt(np.sum(t_norm ** 2)))
+        if t_denom < 1e-6:
+            return None, 0.0, None
+
+        best_name = None
+        best_score = -1.0
+        for rname, r_arr in self.rune_templates.items():
+            r_norm = r_arr - r_arr.mean()
+            r_denom = float(np.sqrt(np.sum(r_norm ** 2))) * t_denom
+            if r_denom < 1e-6:
+                continue
+            score = float(np.sum(t_norm * r_norm) / r_denom)
+            if score > best_score:
+                best_score = score
+                best_name = rname
+
+        thresh = float(self.cfg.get("rune_threshold", 0.62))
+        if best_name is not None and best_score >= thresh:
+            return best_name, best_score, best_name
+        return None, best_score, best_name
+
+    def _trigger_exp_scan(self) -> None:
+        if self.scanning_exp:
+            return
+        self.scanning_exp = True
+        bbox = tuple(self.cfg["exp_bbox"])
+        try:
+            # Ukrywamy nakładkę przed zrzutem, żeby skaner nie czytał własnych etykiet
+            self.exp_ov.withdraw()
+            self.root.update_idletasks()
+            time.sleep(0.06)
+            grab = ImageGrab.grab(bbox=bbox, all_screens=True).convert("RGB")
+        except Exception as e:
+            self._log(f"[Ekspedycja Błąd] {e}")
+            self.scanning_exp = False
+            return
+
+        self._log("Skanowanie Ekspedycji, Run i PoE Trade...")
+
+        def worker():
+            try:
+                ocr = self._get_ocr()
+                arr = np.asarray(grab)
+                res, _ = ocr(arr)
+                priced = []
+                unknown = []
+                rune_boxes = []
+                trade_alive = self._is_trade_bridge_alive()
+                diag_lines = [
+                    f"=== SKAN {time.strftime('%Y-%m-%d %H:%M:%S')} | bbox={bbox} | trade_alive={trade_alive} | wzorce={len(self.rune_templates)} ==="
+                ]
+
+                for box, txt, score in (res or []):
+                    if score < 0.55:
+                        continue
+                    t_clean = txt.strip()
+                    t_low = t_clean.lower()
+                    # Ignorujemy nagłówki, czat z gry oraz etykiety cenowe
+                    if (
+                        len(t_clean) < 5
+                        or any(h in t_low for h in ["runeshape", "rumeshape", "combination", "cowbination", "undiscovered", "search", "nie rozpoznano", "best:", "wts ", "wtb ", "selling ", "buying "])
+                        or t_clean.startswith(("$", "#", "@", "%", "&"))
+                        or re.match(r"^\d+(\.\d+)?\s*(ex|chaos|div)$", t_low)
+                    ):
+                        continue
+
+                    xs = [p[0] for p in box]
+                    ys = [p[1] for p in box]
+                    rect = (int(min(xs)), int(min(ys)), int(max(xs)), int(max(ys)))
+                    row_tiles = self._detect_rune_tiles_in_row(grab, rect)
+                    rune_boxes.extend(row_tiles)
+
+                    info = self.market.parse_and_price_line(t_clean)
+                    if info:
+                        info["rect"] = rect
+                        priced.append(info)
+                        diag_lines.append(f"OCR [{score:.2f}] '{t_clean}' -> poe.ninja: {info['price_str']} ({info['category']})")
+                    elif t_low.replace(" ", "") in ("uniquejewellery", "uniquearmour", "uniqueweapon", "unique", "currency", "gems", "runes"):
+                        unknown.append({"kind": "category", "name": t_clean, "price_str": "Losowy (kategoria)", "category": "Kategoria", "total_div": -1.0, "rect": rect})
+                        diag_lines.append(f"OCR [{score:.2f}] '{t_clean}' -> Kategoria nagrody")
+                    else:
+                        clean_q = re.sub(r"^\d+\s*[x×]\s*", "", t_clean).strip()
+                        qty_m = re.match(r"^(\d+)\s*[x×]\s*(.+)$", t_clean)
+                        qty = int(qty_m.group(1)) if qty_m else 1
+                        t_res = self._query_trade_bridge(clean_q, diag_lines) if trade_alive else None
+                        if t_res:
+                            unit_div, _ = t_res
+                            tot_div = unit_div * qty
+                            priced.append({
+                                "kind": "trade_priced",
+                                "name": clean_q,
+                                "qty": qty,
+                                "total_div": tot_div,
+                                "price_str": self.market.format_price(tot_div),
+                                "category": "PoE Trade (live)",
+                                "rect": rect,
+                            })
+                            time.sleep(0.35)
+                        else:
+                            unknown.append({"kind": "trade", "name": t_clean, "price_str": "Sprawdź Trade", "category": "Rynek / Trade", "total_div": -1.0, "rect": rect})
+                            diag_lines.append(f"OCR [{score:.2f}] '{t_clean}' -> BRAK CENY (Rynek / Trade)")
+
+                # Zapis diagnostyki run i zrzutu debug
+                try:
+                    unrec_dir = os.path.join(self.scan_logs_dir, "unrecognized_runes")
+                    os.makedirs(unrec_dir, exist_ok=True)
+                    dbg = grab.copy()
+                    draw = ImageDraw.Draw(dbg)
+                    for it in priced:
+                        draw.rectangle(it["rect"], outline="#2ecc71", width=2)
+                    for it in unknown:
+                        draw.rectangle(it["rect"], outline="#f39c12", width=2)
+                    for idx, rb in enumerate(rune_boxes):
+                        col = "#00e5ff" if rb["name"] else "#e74c3c"
+                        draw.rectangle(rb["rect"], outline=col, width=2)
+                        diag_lines.append(f"RUNA #{idx+1} rect={rb['rect']} -> match={rb['name']} | best={rb.get('cand')} ({rb['score']:.3f})")
+                        if not rb["name"] and idx < 24 and rb.get("crop") is not None:
+                            rb["crop"].save(os.path.join(unrec_dir, f"rune_{idx+1}.png"))
+                    dbg.save(os.path.join(self.scan_logs_dir, "last_scan_debug.png"))
+                    with open(os.path.join(self.scan_logs_dir, "scan_log.txt"), "w", encoding="utf-8") as lf:
+                        lf.write("\n".join(diag_lines) + "\n")
+                except Exception as le:
+                    diag_lines.append(f"Błąd zapisu logu: {le}")
+
+                priced.sort(key=lambda x: x["total_div"], reverse=True)
+                self.root.after(0, lambda: self._show_exp_results(bbox, priced, unknown, rune_boxes, trade_alive))
+            except Exception as e:
+                self.root.after(0, lambda: self._log(f"[Ekspedycja Błąd] {e}"))
+            finally:
+                self.scanning_exp = False
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _show_exp_results(self, bbox: tuple[int, int, int, int], priced: list[dict], unknown: list[dict], rune_boxes: list[dict], trade_alive: bool) -> None:
+        if trade_alive:
+            self.lbl_trade_status.configure(text="PoE Trade: połączono (auto-wycena aktywna)", foreground="#2ecc71")
+        for row in self.tree.get_children():
+            self.tree.delete(row)
+
+        for item in priced + unknown:
+            label = f"{item['qty']}x {item['name']}" if item.get("qty", 1) > 1 else item["name"]
+            self.tree.insert("", "end", values=(label, item["price_str"], item["category"]))
+
+        unrec_cnt = 0
+        rec_cnt = 0
+        for rb in rune_boxes:
+            if rb["name"]:
+                rec_cnt += 1
+                tier_info = EXPEDITION_RUNE_TIERS.get(rb["name"].lower(), ("RUNA", "#3498db", ""))
+                self.tree.insert("", "end", values=(f"Runa: {rb['name']}", tier_info[0], f"Symbol ({rb['score']:.2f})"))
+            else:
+                unrec_cnt += 1
+
+        if unrec_cnt > 0:
+            self.tree.insert("", "end", values=(f"Nie rozpoznano ({unrec_cnt}x symbol runy)", "Nie rozpoznano", "Użyj 'Dodaj symbol runy'"))
+
+        if not priced and not unknown and not rune_boxes:
+            self._log("[Ekspedycja] Nic nie rozpoznano w zaznaczonym obszarze.")
+            return
+
+        x1, y1, x2, y2 = bbox
+        w, h = x2 - x1, y2 - y1
+        self.exp_ov.geometry(f"{w}x{h}+{x1}+{y1}")
+        self.exp_canvas.delete("all")
+
+        for idx, item in enumerate(priced):
+            rx1, ry1, rx2, ry2 = item["rect"]
+            is_best = (idx == 0)
+            color = "#f1c40f" if is_best else "#2ecc71"
+            tag = f"★ BEST: {item['price_str']}" if is_best else item["price_str"]
+            width = 3 if is_best else 2
+            self.exp_canvas.create_rectangle(rx1 - 4, ry1 - 3, rx2 + 4, ry2 + 3, outline=color, width=width)
+            tx = max(4, rx1)
+            ty = max(12, ry1 - 14)
+            self.exp_canvas.create_rectangle(tx - 2, ty - 9, tx + len(tag) * 8 + 8, ty + 9, fill="#101216", outline=color)
+            self.exp_canvas.create_text(tx + 3, ty, text=tag, fill=color, anchor="w", font=("Segoe UI", 9, "bold"))
+
+        for rb in rune_boxes:
+            bx1, by1, bx2, by2 = rb["rect"]
+            if rb["name"]:
+                tier_info = EXPEDITION_RUNE_TIERS.get(rb["name"].lower(), ("RUNA", "#2ecc71", ""))
+                color = tier_info[1]
+                rtag = f"{rb['name']}"
+                self.exp_canvas.create_rectangle(bx1, by1, bx2, by2, outline=color, width=2)
+                self.exp_canvas.create_rectangle(bx1, by2 + 1, bx1 + len(rtag) * 6 + 6, by2 + 15, fill="#101216", outline=color)
+                self.exp_canvas.create_text(bx1 + 3, by2 + 8, text=rtag, fill=color, anchor="w", font=("Segoe UI", 7, "bold"))
+            else:
+                # Kompaktowa ramka + mały znaczek '?' w rogu, żeby nie zasłaniać sąsiednich wierszy
+                self.exp_canvas.create_rectangle(bx1, by1, bx2, by2, outline="#e67e22", width=1)
+                self.exp_canvas.create_rectangle(bx1, by1, bx1 + 12, by1 + 13, fill="#101216", outline="#e67e22")
+                self.exp_canvas.create_text(bx1 + 6, by1 + 6, text="?", fill="#e67e22", anchor="center", font=("Segoe UI", 7, "bold"))
+
+        self.exp_ov.deiconify()
+        set_click_through(self.exp_hwnd, True)
+
+        if self.exp_hide_after_id:
+            self.root.after_cancel(self.exp_hide_after_id)
+        sec = int(self.cfg.get("exp_overlay_sec", 8))
+        self.exp_hide_after_id = self.root.after(sec * 1000, self._hide_exp_overlay)
+
+        self._log(f"[Ekspedycja] Wyceniono: {len(priced)} | Runy: {rec_cnt} ok, {unrec_cnt} nie rozpoznano.")
+
+    def _open_selected_on_trade(self) -> None:
+        sel = self.tree.selection()
+        if not sel:
+            return
+        vals = self.tree.item(sel[0], "values")
+        if not vals:
+            return
+        name = re.sub(r"^(\d+x\s+|Runa:\s+)", "", str(vals[0])).strip()
+        self.root.clipboard_clear()
+        self.root.clipboard_append(name)
+        webbrowser.open("https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast")
+        self._log(f"Skopiowano '{name}' i otwarto PoE 2 Trade (wklej Ctrl+V).")
+
+    # ==================== SKRÓTY KLAWISZOWE ====================
+    def _poll_hotkeys(self) -> None:
+        u32 = ctypes.windll.user32
+        if (u32.GetAsyncKeyState(0x79) & 0x8000) or (
+            (u32.GetAsyncKeyState(0x10) & 0x8000) and (u32.GetAsyncKeyState(0x4E) & 0x8000)
+        ):
+            self._quit()
+            return
+
+        if u32.GetAsyncKeyState(0x1B) & 0x8000:
+            self._hide_exp_overlay()
+
+        hk = self.cfg.get("exp_hotkey", "F8")
+        vk, need_shift, need_alt, need_ctrl = HOTKEY_MAP.get(hk, (0x77, False, False, False))
+        pressed = bool(u32.GetAsyncKeyState(vk) & 0x8000)
+        if pressed and need_shift and not (u32.GetAsyncKeyState(0x10) & 0x8000):
+            pressed = False
+        if pressed and need_alt and not (u32.GetAsyncKeyState(0x12) & 0x8000):
+            pressed = False
+        if pressed and need_ctrl and not (u32.GetAsyncKeyState(0x11) & 0x8000):
+            pressed = False
+
+        if pressed and not self.exp_hotkey_down:
+            self.exp_hotkey_down = True
+            self._trigger_exp_scan()
+        elif not pressed:
+            self.exp_hotkey_down = False
+
+        self.root.after(70, self._poll_hotkeys)
+
+    def _quit(self) -> None:
+        self.running = False
+        self._save_config()
+        if self.trade_proc and self.trade_proc.poll() is None:
+            try:
+                self.trade_proc.terminate()
+            except Exception:
+                pass
+        for w in (self.overlay, self.exp_ov):
+            try:
+                w.destroy()
+            except Exception:
+                pass
+        self.root.destroy()
+
+    def run(self) -> None:
+        self.root.mainloop()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) >= 2 and sys.argv[1] == "--trade-bridge":
+        from trade_bridge import run_trade_bridge
+        port = int(sys.argv[2]) if len(sys.argv) > 2 else 18765
+        sdir = sys.argv[3] if len(sys.argv) > 3 else os.path.join(get_app_dir(), "trade_session")
+        vis = (sys.argv[4] == "1") if len(sys.argv) > 4 else True
+        run_trade_bridge(port, sdir, vis)
+    else:
+        PoE2HelperApp().run()
