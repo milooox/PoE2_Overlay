@@ -427,23 +427,27 @@ class PoE2HelperApp:
         ctk.CTkLabel(card, text=title, font=("Segoe UI", 13, "bold"), text_color="#e5c158").pack(anchor="w", padx=14, pady=(10, 6))
         return card
 
+    def _make_divider(self, parent) -> None:
+        div = ctk.CTkFrame(parent, fg_color="transparent", height=16)
+        div.pack(fill="x", padx=12, pady=(0, 8))
+        left_l = ctk.CTkFrame(div, fg_color="#6b532e", height=1)
+        left_l.pack(side="left", fill="x", expand=True, pady=7)
+        ctk.CTkLabel(div, text=" ◆ ", font=("Segoe UI", 10, "bold"), text_color="#d4af37").pack(side="left")
+        right_l = ctk.CTkFrame(div, fg_color="#6b532e", height=1)
+        right_l.pack(side="left", fill="x", expand=True, pady=7)
+
     # ==================== ZAKŁADKA 1: FRENZY ====================
     def _build_frenzy_tab(self) -> None:
         top = ctk.CTkFrame(self.tab_frenzy, fg_color="transparent")
-        top.pack(fill="x", pady=(2, 10))
+        top.pack(fill="x", pady=(4, 4))
         self.btn_toggle = ctk.CTkButton(
-            top, text="▶  Uruchom nakładkę", height=44, corner_radius=10,
-            fg_color="#1f8b4c", hover_color="#27ae60", border_width=1, border_color="#49e08a",
-            font=("Segoe UI", 14, "bold"), command=self._toggle_running,
+            top, text="▶  Uruchom nakładkę", width=360, height=46, corner_radius=12,
+            fg_color="#1c7c44", hover_color="#25a058", border_width=2, border_color="#49e08a",
+            font=("Segoe UI", 15, "bold"), command=self._toggle_running,
         )
-        self.btn_toggle.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        self.btn_toggle.pack(anchor="center")
 
-        self.btn_edit = ctk.CTkButton(
-            top, text="✥  Przesuń okienko", width=230, height=44, corner_radius=10,
-            fg_color="#1b202c", hover_color="#272f40", border_width=1, border_color="#8a6d3b",
-            text_color="#e5c158", font=("Segoe UI", 13, "bold"), command=self._toggle_edit_mode,
-        )
-        self.btn_edit.pack(side="left")
+        self._make_divider(self.tab_frenzy)
 
         mid = ctk.CTkFrame(self.tab_frenzy, fg_color="transparent")
         mid.pack(fill="x", pady=(0, 10))
@@ -452,7 +456,7 @@ class PoE2HelperApp:
 
         f_scan = self._make_card(mid, "🎯 Obszar paska buffów")
         f_scan.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
-        ctk.CTkLabel(f_scan, text="Współrzędne paska buffów (skąd czytać):", font=("Segoe UI", 10), text_color="#9aa3b2").pack(anchor="w", padx=14, pady=(0, 6))
+        ctk.CTkLabel(f_scan, text="Zaznacz fragment ekranu z paskiem buffów:", font=("Segoe UI", 10), text_color="#9aa3b2").pack(anchor="w", padx=14, pady=(0, 6))
 
         row2 = ctk.CTkFrame(f_scan, fg_color="transparent")
         row2.pack(fill="x", padx=14, pady=(0, 8))
@@ -482,23 +486,26 @@ class PoE2HelperApp:
 
         f_tpl = self._make_card(mid, "👁 Wykrywanie ikony Frenzy")
         f_tpl.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
-        ctk.CTkLabel(f_tpl, text="Czułość dopasowania wzorca:", font=("Segoe UI", 10), text_color="#9aa3b2").pack(anchor="w", padx=14, pady=(0, 6))
+        ctk.CTkLabel(f_tpl, text="Dostosuj czułość wykrywania:", font=("Segoe UI", 10), text_color="#9aa3b2").pack(anchor="w", padx=14, pady=(0, 6))
 
         self.var_thresh = tk.DoubleVar(value=self.cfg["threshold"])
         self._add_slider(f_tpl, "Próg dopasowania:", self.var_thresh, 0.45, 0.85, 0.01, fmt=lambda v: f"{int(round(v*100))}%")
 
         trow = ctk.CTkFrame(f_tpl, fg_color="transparent")
-        trow.pack(fill="x", padx=14, pady=(6, 12))
+        trow.pack(fill="x", padx=14, pady=(4, 12))
+        self.lbl_detect_status = ctk.CTkLabel(trow, text="● Gotowe", text_color="#2ecc71", font=("Segoe UI", 10, "bold"))
+        self.lbl_detect_status.pack(side="left", padx=(0, 8))
         ctk.CTkButton(
-            trow, text="📸 Własna ikona", height=30, corner_radius=8,
+            trow, text="Domyślna", width=85, height=28, corner_radius=8,
+            fg_color="#222836", hover_color="#2f374a", command=self._reset_template,
+        ).pack(side="right")
+        ctk.CTkButton(
+            trow, text="📸 Własna ikona", width=120, height=28, corner_radius=8,
             fg_color="#222836", hover_color="#2f374a", border_width=1, border_color="#8a6d3b",
             command=self._select_custom_template,
-        ).pack(side="left", fill="x", expand=True, padx=(0, 6))
-        ctk.CTkButton(
-            trow, text="Domyślna", width=105, height=30, corner_radius=8,
-            fg_color="#222836", hover_color="#2f374a", command=self._reset_template,
-        ).pack(side="left")
+        ).pack(side="right", padx=(0, 6))
 
+        # Dolna karta: Wygląd i pozycja + przycisk Przesuń okienko bezpośrednio obok suwaków
         f_disp = self._make_card(self.tab_frenzy, "🖥 Wygląd i pozycja wyświetlania")
         f_disp.pack(fill="x", pady=(0, 4))
 
@@ -506,15 +513,21 @@ class PoE2HelperApp:
         prow.pack(fill="x", padx=14, pady=(0, 8))
         self.var_tx = tk.IntVar(value=self.cfg["target_x"])
         self.var_ty = tk.IntVar(value=self.cfg["target_y"])
-        ctk.CTkLabel(prow, text="Pozycja docelowa X:", font=("Segoe UI", 11)).pack(side="left")
-        ctk.CTkEntry(prow, textvariable=self.var_tx, width=68, height=26, justify="center", fg_color="#0e1118", border_color="#3b4254").pack(side="left", padx=(6, 14))
+        ctk.CTkLabel(prow, text="Pozycja X:", font=("Segoe UI", 11)).pack(side="left")
+        ctk.CTkEntry(prow, textvariable=self.var_tx, width=66, height=28, justify="center", fg_color="#0e1118", border_color="#3b4254").pack(side="left", padx=(6, 12))
         ctk.CTkLabel(prow, text="Y:", font=("Segoe UI", 11)).pack(side="left")
-        ctk.CTkEntry(prow, textvariable=self.var_ty, width=68, height=26, justify="center", fg_color="#0e1118", border_color="#3b4254").pack(side="left", padx=(6, 12))
+        ctk.CTkEntry(prow, textvariable=self.var_ty, width=66, height=28, justify="center", fg_color="#0e1118", border_color="#3b4254").pack(side="left", padx=(6, 10))
         ctk.CTkButton(
-            prow, text="Ustaw", width=76, height=26, corner_radius=7,
+            prow, text="Ustaw", width=70, height=28, corner_radius=7,
             fg_color="#232a38", hover_color="#303a4d", border_width=1, border_color="#8a6d3b",
             text_color="#e5c158", command=self._apply_pos_entries,
         ).pack(side="left")
+        self.btn_edit = ctk.CTkButton(
+            prow, text="✥  Przesuń okienko", width=180, height=30, corner_radius=8,
+            fg_color="#1b202c", hover_color="#272f40", border_width=1, border_color="#d4af37",
+            text_color="#f1c40f", font=("Segoe UI", 11, "bold"), command=self._toggle_edit_mode,
+        )
+        self.btn_edit.pack(side="right")
 
         sgrid = ctk.CTkFrame(f_disp, fg_color="transparent")
         sgrid.pack(fill="x", padx=14, pady=(2, 12))
@@ -531,7 +544,7 @@ class PoE2HelperApp:
         c3 = ctk.CTkFrame(sgrid, fg_color="transparent"); c3.grid(row=0, column=2, sticky="ew", padx=(8, 0))
         self._add_slider(c1, "Przezroczystość", self.var_alpha, 0.20, 1.00, 0.02, compact=True, fmt=lambda v: f"{int(round(v*100))}%")
         self._add_slider(c2, "Powiększenie (Zoom)", self.var_zoom, 1.0, 3.0, 0.1, compact=True, fmt=lambda v: f"{v:.1f}x")
-        self._add_slider(c3, "Odświeżanie (FPS)", self.var_fps, 5, 30, 1, compact=True, fmt=lambda v: f"{int(v)} FPS")
+        self._add_slider(c3, "Limit FPS", self.var_fps, 5, 30, 1, compact=True, fmt=lambda v: f"{int(v)} FPS")
 
     # ==================== ZAKŁADKA 2: EKSPEDYCJA & TRADE ====================
     def _build_expedition_tab(self) -> None:
@@ -540,36 +553,56 @@ class PoE2HelperApp:
         mid.grid_columnconfigure(0, weight=1, uniform="ecol")
         mid.grid_columnconfigure(1, weight=1, uniform="ecol")
 
-        f_mkt = self._make_card(mid, "⚖️ Status rynku (poe.ninja + PoE Trade)")
+        f_mkt = self._make_card(mid, "⚖️ Status rynku (poe.ninja)")
         f_mkt.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
 
-        self.lbl_market = ctk.CTkLabel(
-            f_mkt, text="Ładowanie cen z poe.ninja...", font=("Segoe UI", 12, "bold"),
-            text_color="#e6e6e6", fg_color="#0e1118", corner_radius=8, padx=12, pady=10
-        )
-        self.lbl_market.pack(fill="x", padx=14, pady=(2, 10))
+        # 3 kafelki walut z prawdziwymi ikonami PoE 2
+        cur_row = ctk.CTkFrame(f_mkt, fg_color="transparent")
+        cur_row.pack(fill="x", padx=14, pady=(2, 8))
+        cur_row.grid_columnconfigure(0, weight=1, uniform="c")
+        cur_row.grid_columnconfigure(1, weight=1, uniform="c")
+        cur_row.grid_columnconfigure(2, weight=1, uniform="c")
+
+        def _make_cur_tile(col_idx: int, icon_name: str, title: str, init_val: str):
+            box = ctk.CTkFrame(cur_row, fg_color="#0e1118", corner_radius=8, border_width=1, border_color="#2d3446")
+            box.grid(row=0, column=col_idx, sticky="ew", padx=3)
+            ip = self._asset_path(icon_name)
+            if os.path.exists(ip):
+                cimg = ctk.CTkImage(light_image=Image.open(ip), dark_image=Image.open(ip), size=(26, 26))
+                ctk.CTkLabel(box, image=cimg, text="").pack(pady=(6, 2))
+            ctk.CTkLabel(box, text=title, font=("Segoe UI", 9), text_color="#9aa3b2").pack()
+            lbl = ctk.CTkLabel(box, text=init_val, font=("Segoe UI", 12, "bold"), text_color="#e5c158")
+            lbl.pack(pady=(0, 6))
+            return lbl
+
+        self.lbl_mkt_chaos = _make_cur_tile(0, "chaos.png", "Chaos / Div", "...")
+        self.lbl_mkt_exalted = _make_cur_tile(1, "exalted.png", "Exalted / Div", "...")
+        self.lbl_mkt_divine = _make_cur_tile(2, "divine.png", "Ex / Chaos", "...")
+
+        self.lbl_market = ctk.CTkLabel(f_mkt, text="Ładowanie cen z poe.ninja...", font=("Segoe UI", 10), text_color="#9aa3b2")
+        self.lbl_market.pack(anchor="w", padx=14, pady=(0, 6))
 
         trow = ctk.CTkFrame(f_mkt, fg_color="transparent")
-        trow.pack(fill="x", padx=14, pady=(0, 10))
+        trow.pack(fill="x", padx=14, pady=(0, 8))
         self.btn_trade_login = ctk.CTkButton(
-            trow, text="🔑 Połącz z PoE Trade", height=32, corner_radius=8,
+            trow, text="🔑 Połącz z PoE Trade", height=30, corner_radius=8,
             fg_color="#8a4412", hover_color="#b85b14", border_width=1, border_color="#e67e22",
             font=("Segoe UI", 11, "bold"), command=self._open_trade_login,
         )
         self.btn_trade_login.pack(side="left", padx=(0, 8))
         ctk.CTkButton(
-            trow, text="🔄 Odśwież poe.ninja", height=32, corner_radius=8,
+            trow, text="🔄 Odśwież", width=95, height=30, corner_radius=8,
             fg_color="#1b202c", hover_color="#2a3142", border_width=1, border_color="#8a6d3b",
             text_color="#e5c158", command=self._refresh_market_async,
         ).pack(side="right")
 
         self.lbl_trade_status = ctk.CTkLabel(
             f_mkt, text="● PoE Trade: niepołączono", text_color="#e67e22",
-            font=("Segoe UI", 11, "bold"), fg_color="#0e1118", corner_radius=8, padx=10, pady=6
+            font=("Segoe UI", 10, "bold"), fg_color="#0e1118", corner_radius=8, padx=10, pady=5
         )
         self.lbl_trade_status.pack(fill="x", padx=14, pady=(0, 12))
 
-        f_ctrl = self._make_card(mid, "✦ Sterowanie skanerem Ekspedycji")
+        f_ctrl = self._make_card(mid, "✦ Sterowanie skanerem")
         f_ctrl.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
 
         crow1 = ctk.CTkFrame(f_ctrl, fg_color="transparent")
@@ -586,8 +619,8 @@ class PoE2HelperApp:
         self.btn_bind_hk.pack(pady=(2, 0))
 
         ctk.CTkButton(
-            crow1, text="▶  Skanuj teraz", height=42, corner_radius=10,
-            fg_color="#1f8b4c", hover_color="#27ae60", border_width=1, border_color="#49e08a",
+            crow1, text="▶  Skanuj teraz", height=44, corner_radius=10,
+            fg_color="#1c7c44", hover_color="#25a058", border_width=2, border_color="#49e08a",
             font=("Segoe UI", 13, "bold"), command=self._trigger_exp_scan,
         ).pack(side="left", fill="x", expand=True)
 
@@ -624,21 +657,39 @@ class PoE2HelperApp:
             fg_color="#2c3342", hover_color="#3b4457", font=("Segoe UI", 11), command=self._hide_exp_overlay,
         ).pack(side="right")
 
-        f_sum = self._make_card(self.tab_exp, "◆ Ostatni skan & Ściągawka Tierów Run")
-        f_sum.pack(fill="x", pady=(0, 6))
+        # Dolna karta: Ściągawka Tierów Run z prawdziwymi ikonami run
+        f_sum = self._make_card(self.tab_exp, "◆ Ściągawka Tierów Run (ikony Ekspedycji)")
+        f_sum.pack(fill="x", pady=(0, 4))
+
+        runes_row = ctk.CTkFrame(f_sum, fg_color="transparent")
+        runes_row.pack(fill="x", padx=14, pady=(0, 8))
+        rune_meta = [
+            ("Opulent", "S-TIER", "#f1c40f"),
+            ("Power", "S-TIER", "#f1c40f"),
+            ("Bond", "A-TIER", "#2ecc71"),
+            ("Time", "A-TIER", "#2ecc71"),
+            ("Death", "A-TIER", "#2ecc71"),
+            ("Rebirth", "B-TIER", "#3498db"),
+        ]
+        for idx, (rname, rtier, rcol) in enumerate(rune_meta):
+            runes_row.grid_columnconfigure(idx, weight=1, uniform="rn")
+            pill = ctk.CTkFrame(runes_row, fg_color="#0e1118", corner_radius=8, border_width=1, border_color="#2d3446")
+            pill.grid(row=0, column=idx, sticky="ew", padx=3)
+            b64 = BUILTIN_RUNE_B64.get(rname)
+            if b64:
+                rim = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGBA").resize((24, 24), Image.Resampling.LANCZOS)
+                rimg = ctk.CTkImage(light_image=rim, dark_image=rim, size=(24, 24))
+                ctk.CTkLabel(pill, image=rimg, text="").pack(side="left", padx=(6, 4), pady=5)
+            tbox = ctk.CTkFrame(pill, fg_color="transparent")
+            tbox.pack(side="left", pady=4)
+            ctk.CTkLabel(tbox, text=rname, font=("Segoe UI", 10, "bold"), text_color="#e6e6e6").pack(anchor="w")
+            ctk.CTkLabel(tbox, text=rtier, font=("Segoe UI", 8, "bold"), text_color=rcol).pack(anchor="w")
+
         self.lbl_exp_summary = ctk.CTkLabel(
             f_sum, text="Naciśnij skrót (F8) lub 'Skanuj teraz' — wyniki pojawią się bezpośrednio na ekranie gry.",
-            text_color="#d4dce8", font=("Segoe UI", 11), anchor="w"
+            text_color="#9aa3b2", font=("Segoe UI", 10), anchor="w"
         )
         self.lbl_exp_summary.pack(fill="x", padx=14, pady=(0, 8))
-
-        tiers = ctk.CTkFrame(f_sum, fg_color="#0e1118", corner_radius=8, border_width=1, border_color="#262b38")
-        tiers.pack(fill="x", padx=14, pady=(0, 12))
-        ctk.CTkLabel(
-            tiers,
-            text="★ S-TIER (Złoto): Opulent, Power    |    ◆ A-TIER: Bond, Time, Death, Soul, Oath    |    ● B-TIER: Rebirth, Vision, Celestial",
-            text_color="#f1c40f", font=("Segoe UI", 11, "bold")
-        ).pack(padx=12, pady=10)
 
     def _add_slider(self, parent, label_text: str, var, frm: float, to: float, res: float, compact: bool = False, fmt=None) -> None:
         fr = ctk.CTkFrame(parent, fg_color="transparent")
@@ -749,7 +800,7 @@ class PoE2HelperApp:
             set_click_through(self.ov_hwnd, False)
             self.ov_visible = True
         else:
-            self.btn_edit.configure(text="✋ Przesuń okienko", fg_color="#1f6aa5")
+            self.btn_edit.configure(text="✥  Przesuń okienko", fg_color="#1b202c")
             self.ov_label.configure(text="")
             set_click_through(self.ov_hwnd, True)
             if not self.running:
@@ -1158,8 +1209,15 @@ del "%~f0"
         def worker():
             try:
                 count = self.market.refresh()
-                msg = f"poe.ninja: {count} itemów | 1 div = {self.market.ex_per_div:.0f} ex = {self.market.chaos_per_div:.1f} chaos"
-                self.root.after(0, lambda: self.lbl_market.configure(text=msg))
+                msg = f"poe.ninja: {count} itemów załadowanych"
+                def _upd():
+                    self.lbl_market.configure(text=msg)
+                    if hasattr(self, "lbl_mkt_chaos"):
+                        self.lbl_mkt_chaos.configure(text=f"{self.market.chaos_per_div:.1f}")
+                        self.lbl_mkt_exalted.configure(text=f"{self.market.ex_per_div:.0f}")
+                        ex_per_c = self.market.ex_per_div / max(1.0, self.market.chaos_per_div)
+                        self.lbl_mkt_divine.configure(text=f"{ex_per_c:.1f}")
+                self.root.after(0, _upd)
                 self.root.after(0, lambda: self._log(f"[Rynek] {msg}"))
             except Exception as e:
                 self.root.after(0, lambda: self.lbl_market.configure(text=f"Błąd pobierania: {e}"))
