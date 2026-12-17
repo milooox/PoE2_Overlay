@@ -1558,11 +1558,11 @@ del "%~f0"
         ry1 = max(0, yc - row_h // 2)
         ry2 = min(arr.shape[0], yc + row_h // 2)
         tiles = self._scan_band_for_runes(grab, arr, ry1, ry2, tx1, fixed_grid=fixed_grid)
-        # Jeśli wiersz jest 2-linijkowy (np. Blazing Flux), szukamy run nieco wyżej nad tekstem (ale nie w nagłówku)
+        # Jeśli wiersz jest 2-linijkowy (np. Blazing Flux, 3x Orb of Annulment), szukamy run wyżej nad tekstem na całej szerokości paska
         if not tiles and ty1 > int(row_h * 1.7):
-            ry1_up = max(0, ty1 - int(row_h * 1.05))
+            ry1_up = max(0, ty1 - int(row_h * 1.10))
             ry2_up = max(ry1_up + 12, ty1)
-            tiles = self._scan_band_for_runes(grab, arr, ry1_up, ry2_up, tx1, fixed_grid=fixed_grid)
+            tiles = self._scan_band_for_runes(grab, arr, ry1_up, ry2_up, max(tx1, tx2), fixed_grid=fixed_grid)
         return tiles
 
     def _detect_rune_rows_with_consensus(self, grab: Image.Image, rects: list[tuple[int, int, int, int]]) -> list[list[dict]]:
