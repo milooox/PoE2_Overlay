@@ -137,13 +137,10 @@ class PoE2HelperApp:
         enable_dpi_awareness()
         self.app_dir = get_app_dir()
         self.config_path = os.path.join(self.app_dir, "config.json")
-        self.log_path = os.path.join(self.app_dir, "overlay.log")
         self.custom_tpl_path = os.path.join(self.app_dir, "custom_frenzy.png")
         self.runes_dir = os.path.join(self.app_dir, "runes")
-        self.scan_logs_dir = os.path.join(self.app_dir, "scan_logs")
         self.trade_session_dir = os.path.join(self.app_dir, "trade_session")
         os.makedirs(self.runes_dir, exist_ok=True)
-        os.makedirs(self.scan_logs_dir, exist_ok=True)
 
         self.sw, self.sh = get_screen_size()
         self.ui_scale = self.sh / 1440.0
@@ -302,11 +299,6 @@ class PoE2HelperApp:
     def _log(self, msg: str) -> None:
         ts = time.strftime("%H:%M:%S")
         line = f"[{ts}] {msg}"
-        try:
-            with open(self.log_path, "a", encoding="utf-8") as f:
-                f.write(line + "\n")
-        except Exception:
-            pass
         if hasattr(self, "log_box"):
             self.log_box.configure(state="normal")
             self.log_box.insert("end", line + "\n")
@@ -383,7 +375,7 @@ class PoE2HelperApp:
         self.log_drawer = ctk.CTkFrame(self.root, fg_color="#141720", corner_radius=10, border_width=1, border_color="#8a6d3b")
         lbar = ctk.CTkFrame(self.log_drawer, fg_color="transparent")
         lbar.pack(fill="x", padx=10, pady=(6, 4))
-        ctk.CTkLabel(lbar, text="📄 Konsola logów (overlay.log)", font=("Segoe UI", 11, "bold"), text_color="#d4af37").pack(side="left")
+        ctk.CTkLabel(lbar, text="📄 Konsola sesji (tylko w pamięci)", font=("Segoe UI", 11, "bold"), text_color="#d4af37").pack(side="left")
         ctk.CTkButton(
             lbar, text="📋 Kopiuj", width=75, height=22, corner_radius=6,
             fg_color="#222836", hover_color="#2e364a", font=("Segoe UI", 10), command=self._copy_logs
@@ -639,11 +631,6 @@ class PoE2HelperApp:
             crow2, text="📸 Dodaj runę", height=30, corner_radius=8,
             fg_color="#1b202c", hover_color="#2a3142", border_width=1, border_color="#8e44ad",
             command=self._capture_new_rune,
-        ).pack(side="left", fill="x", expand=True, padx=(0, 6))
-        ctk.CTkButton(
-            crow2, text="📋 Logi skanu", height=30, corner_radius=8,
-            fg_color="#1b202c", hover_color="#2a3142", border_width=1, border_color="#464d5e",
-            command=self._open_scan_logs,
         ).pack(side="left", fill="x", expand=True)
 
         crow3 = ctk.CTkFrame(f_ctrl, fg_color="transparent")
@@ -1272,6 +1259,29 @@ del "%~f0"
                 self.ocr_engine = RapidOCR()
             return self.ocr_engine
 
+    def _slot_has_rune(self, mid: np.ndarray, gx: np.ndarray, sx: int, ex: int, bg_lum: float) -> tuple[bool, float]:
+        patch = mid[:, sx + 2:ex - 2]
+        if patch.size == 0 or patch.mean() <= bg_lum * 0.55:
+            return False, 0.0
+        cw = max(4, patch.shape[1] // 4)
+        core = patch[:, cw:patch.shape[1] - cw] if patch.shape[1] > 2 * cw else patch
+        if core.size == 0:
+            return False, 0.0
+        ink_ratio = float((core < bg_lum - 30).mean())
+        if ink_ratio >= 0.78:
+            return False, ink_ratio
+        # Obsługa zarówno ciemnych run, jak i jasnosrebrnych/gęstych poprzez krawędzie i kontrast
+        gx_patch = gx[:, sx + 2:ex - 2]
+        gx_core = gx_patch[:, cw:gx_patch.shape[1] - cw] if gx_patch.shape[1] > 2 * cw else gx_patch
+        edge_energy = float(gx_core.mean()) if gx_core.size > 0 else 0.0
+        diff_ratio = float((np.abs(core - bg_lum) > 22).mean())
+        has_glyph = (
+            ink_ratio > 0.13
+            or (ink_ratio > 0.06 and float(core.std()) > 16.0)
+            or (edge_energy > 15.0 and diff_ratio > 0.12)
+        )
+        return has_glyph, ink_ratio
+
     def _scan_band_for_runes(
         self,
         grab: Image.Image,
@@ -1319,14 +1329,8 @@ del "%~f0"
                 ex = sx + tw_c
                 if ex >= len(col_mean):
                     break
-                patch = mid[:, sx + 2:ex - 2]
-                if patch.size == 0:
-                    break
-                cw = max(4, patch.shape[1] // 4)
-                core = patch[:, cw:patch.shape[1] - cw] if patch.shape[1] > 2 * cw else patch
-                ink_ratio = float((core < bg_lum - 30).mean()) if core.size > 0 else 0.0
-                has_glyph = ink_ratio > 0.13 or (ink_ratio > 0.06 and float(core.std()) > 16.0)
-                if patch.mean() <= bg_lum * 0.55 or not has_glyph or ink_ratio >= 0.62:
+                ok, _ = self._slot_has_rune(mid, gx, sx, ex, bg_lum)
+                if not ok:
                     break
                 cnt += 1
             return cnt
@@ -1337,8 +1341,8 @@ del "%~f0"
             if n_slots < 1:
                 return []
         else:
-            w_min = max(18, int(strip_h * 0.86))
-            w_max = max(w_min + 2, int(strip_h * 1.06))
+            w_min = max(18, int(strip_h * 0.90))
+            w_max = max(w_min + 2, int(strip_h * 0.98))
             x0_hi = min(len(col_mean) - w_min, x0_min + max(6, int(strip_h * 0.45)))
             best_score = -1e9
             best_params = None
@@ -1346,8 +1350,8 @@ del "%~f0"
             # Szukamy równomiernej siatki (x0, szerokość kafelka, krok) zamiast łączenia pojedynczych pików Sobela
             for x0_c in range(max(0, x0_min - 1), max(x0_min, x0_hi)):
                 for tw_c in range(w_min, w_max + 1):
-                    g_min = max(3, int(tw_c * 0.14))
-                    g_max = max(g_min + 1, int(tw_c * 0.36))
+                    g_min = max(7, int(round(tw_c * 0.25)))
+                    g_max = max(g_min + 2, int(round(tw_c * 0.35)))
                     for gap in range(g_min, g_max + 1):
                         step_c = tw_c + gap
                         slot_scores = []
@@ -1356,20 +1360,13 @@ del "%~f0"
                             ex = sx + tw_c
                             if ex >= len(col_mean):
                                 break
-                            patch = mid[:, sx + 2:ex - 2]
-                            if patch.size == 0:
-                                break
-                            cw = max(4, patch.shape[1] // 4)
-                            core = patch[:, cw:patch.shape[1] - cw] if patch.shape[1] > 2 * cw else patch
-                            ink_ratio = float((core < bg_lum - 30).mean()) if core.size > 0 else 0.0
-                            has_glyph = ink_ratio > 0.13 or (ink_ratio > 0.06 and float(core.std()) > 16.0)
-                            if patch.mean() <= bg_lum * 0.55 or not has_glyph:
-                                if slot_scores:
+                            ok, ink_ratio = self._slot_has_rune(mid, gx, sx, ex, bg_lum)
+                            if not ok:
+                                if ink_ratio >= 0.78:
+                                    slot_scores = []
+                                elif slot_scores:
                                     emp_ink = float(ink_col[sx:min(len(col_mean), ex)].mean())
                                     slot_scores[-1] += (1.0 - emp_ink * 4.0) * 15.0
-                                break
-                            if ink_ratio >= 0.62:
-                                slot_scores = []
                                 break
                             b_left = float(edge_col[max(0, sx - 1):min(len(edge_col), sx + 2)].max())
                             b_right = float(edge_col[max(0, ex - 1):min(len(edge_col), ex + 2)].max())
@@ -1574,28 +1571,6 @@ del "%~f0"
                         else:
                             unknown.append({"kind": "trade", "name": t_clean, "price_str": "Sprawdź Trade", "category": "Rynek / Trade", "total_div": -1.0, "rect": rect})
                             diag_lines.append(f"OCR [{score:.2f}] '{t_clean}' -> BRAK CENY (Rynek / Trade)")
-
-                # Zapis diagnostyki run i zrzutu debug
-                try:
-                    unrec_dir = os.path.join(self.scan_logs_dir, "unrecognized_runes")
-                    os.makedirs(unrec_dir, exist_ok=True)
-                    dbg = grab.copy()
-                    draw = ImageDraw.Draw(dbg)
-                    for it in priced:
-                        draw.rectangle(it["rect"], outline="#2ecc71", width=2)
-                    for it in unknown:
-                        draw.rectangle(it["rect"], outline="#f39c12", width=2)
-                    for idx, rb in enumerate(rune_boxes):
-                        col = "#00e5ff" if rb["name"] else "#e74c3c"
-                        draw.rectangle(rb["rect"], outline=col, width=2)
-                        diag_lines.append(f"RUNA #{idx+1} rect={rb['rect']} -> match={rb['name']} | best={rb.get('cand')} ({rb['score']:.3f})")
-                        if not rb["name"] and idx < 24 and rb.get("crop") is not None:
-                            rb["crop"].save(os.path.join(unrec_dir, f"rune_{idx+1}.png"))
-                    dbg.save(os.path.join(self.scan_logs_dir, "last_scan_debug.png"))
-                    with open(os.path.join(self.scan_logs_dir, "scan_log.txt"), "w", encoding="utf-8") as lf:
-                        lf.write("\n".join(diag_lines) + "\n")
-                except Exception as le:
-                    diag_lines.append(f"Błąd zapisu logu: {le}")
 
                 priced.sort(key=lambda x: x["total_div"], reverse=True)
                 self.root.after(0, lambda: self._show_exp_results(bbox, priced, unknown, rune_boxes, trade_alive))
