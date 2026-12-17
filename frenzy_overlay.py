@@ -336,14 +336,20 @@ class PoE2HelperApp:
 
         nav = ctk.CTkFrame(header, fg_color="transparent")
         nav.pack(side="right", padx=10, pady=8)
+        self.btn_nav_filters = ctk.CTkButton(
+            nav, text="🎛️ Filtry", width=95, height=32, corner_radius=10,
+            fg_color="#181c26", hover_color="#232a38", border_width=1, border_color="#464d5e",
+            font=("Segoe UI", 11, "bold"), command=lambda: self._switch_tab("filters"),
+        )
+        self.btn_nav_filters.pack(side="right", padx=(6, 0))
         self.btn_nav_exp = ctk.CTkButton(
-            nav, text="🧭 Ekspedycja & PoE Trade", width=185, height=32, corner_radius=10,
+            nav, text="🧭 Ekspedycja & PoE Trade", width=175, height=32, corner_radius=10,
             fg_color="#181c26", hover_color="#232a38", border_width=1, border_color="#464d5e",
             font=("Segoe UI", 11, "bold"), command=lambda: self._switch_tab("exp"),
         )
         self.btn_nav_exp.pack(side="right", padx=(6, 0))
         self.btn_nav_frenzy = ctk.CTkButton(
-            nav, text="🎯 Frenzy Overlay", width=145, height=32, corner_radius=10,
+            nav, text="🎯 Frenzy Overlay", width=135, height=32, corner_radius=10,
             fg_color="#143d29", hover_color="#1b5438", border_width=1, border_color="#2ecc71",
             font=("Segoe UI", 11, "bold"), command=lambda: self._switch_tab("frenzy"),
         )
@@ -354,9 +360,11 @@ class PoE2HelperApp:
 
         self.tab_frenzy = ctk.CTkFrame(self.content_area, fg_color="transparent")
         self.tab_exp = ctk.CTkFrame(self.content_area, fg_color="transparent")
+        self.tab_filters = ctk.CTkFrame(self.content_area, fg_color="transparent")
 
         self._build_frenzy_tab()
         self._build_expedition_tab()
+        self._build_filters_tab()
         self._switch_tab("frenzy")
 
         footer = ctk.CTkFrame(self.root, fg_color="transparent")
@@ -391,16 +399,20 @@ class PoE2HelperApp:
         self.log_box.pack(fill="both", expand=True, padx=10, pady=(0, 8))
 
     def _switch_tab(self, which: str) -> None:
+        self.tab_frenzy.pack_forget()
+        self.tab_exp.pack_forget()
+        self.tab_filters.pack_forget()
+        for btn in (self.btn_nav_frenzy, self.btn_nav_exp, self.btn_nav_filters):
+            btn.configure(fg_color="#181c26", border_color="#464d5e", text_color="#b8bec9")
         if which == "frenzy":
-            self.tab_exp.pack_forget()
             self.tab_frenzy.pack(fill="both", expand=True)
             self.btn_nav_frenzy.configure(fg_color="#143d29", border_color="#2ecc71", text_color="white")
-            self.btn_nav_exp.configure(fg_color="#181c26", border_color="#464d5e", text_color="#b8bec9")
-        else:
-            self.tab_frenzy.pack_forget()
+        elif which == "exp":
             self.tab_exp.pack(fill="both", expand=True)
             self.btn_nav_exp.configure(fg_color="#143d29", border_color="#2ecc71", text_color="white")
-            self.btn_nav_frenzy.configure(fg_color="#181c26", border_color="#464d5e", text_color="#b8bec9")
+        else:
+            self.tab_filters.pack(fill="both", expand=True)
+            self.btn_nav_filters.configure(fg_color="#143d29", border_color="#2ecc71", text_color="white")
 
     def _toggle_logs_drawer(self) -> None:
         self.logs_visible = not self.logs_visible
@@ -681,6 +693,102 @@ class PoE2HelperApp:
             text_color="#9aa3b2", font=("Segoe UI", 10), anchor="w"
         )
         self.lbl_exp_summary.pack(fill="x", padx=14, pady=(0, 8))
+
+    # ==================== ZAKŁADKA FILTRY POE 2 ====================
+    def _filters_source_dir(self) -> str:
+        base = getattr(sys, "_MEIPASS", self.app_dir)
+        p = os.path.join(base, "filters")
+        if os.path.isdir(p):
+            return p
+        return os.path.join(self.app_dir, "filters")
+
+    def _poe2_filters_dir(self) -> str:
+        custom = self.cfg.get("poe2_filters_dir")
+        if custom and isinstance(custom, str):
+            return custom
+        return os.path.join(os.path.expanduser("~"), "Documents", "My Games", "Path of Exile 2")
+
+    def _build_filters_tab(self) -> None:
+        f_dir = self._make_card(self.tab_filters, "📂 Folder filtrów Path of Exile 2")
+        f_dir.pack(fill="x", pady=(4, 10))
+        drow = ctk.CTkFrame(f_dir, fg_color="transparent")
+        drow.pack(fill="x", padx=14, pady=(0, 10))
+        self.lbl_poe2_dir = ctk.CTkLabel(
+            drow, text=self._poe2_filters_dir(), text_color="#a3e4d7", font=("Consolas", 10), anchor="w"
+        )
+        self.lbl_poe2_dir.pack(side="left", fill="x", expand=True)
+        ctk.CTkButton(
+            drow, text="📁 Zmień", width=85, height=28, corner_radius=8,
+            fg_color="#1b202c", hover_color="#2a3142", border_width=1, border_color="#8a6d3b",
+            command=self._choose_poe2_filters_dir,
+        ).pack(side="right", padx=(6, 0))
+        ctk.CTkButton(
+            drow, text="📂 Otwórz", width=90, height=28, corner_radius=8,
+            fg_color="#1b202c", hover_color="#2a3142", border_width=1, border_color="#464d5e",
+            command=self._open_poe2_filters_dir,
+        ).pack(side="right")
+
+        f_list = self._make_card(self.tab_filters, "🎛️ Dostępne filtry kasynowe (z dźwiękami)")
+        f_list.pack(fill="x", pady=(0, 6))
+        cards = [
+            ("momomo_casino.filter", "🎰 Momomo Casino (Standard)", "Zrównoważony filtr do mapowania — podkreśla currency, dropy i uniki z efektami kasynowymi."),
+            ("uber_casino.filter", "💎 Uber Casino (Restrykcyjny)", "Mocniej ukrywa słabsze bazy pod szybki endgame, zostawia wartościowe dropy + jackpot audio."),
+        ]
+        for fname, title, desc in cards:
+            box = ctk.CTkFrame(f_list, fg_color="#171b26", corner_radius=10, border_width=1, border_color="#2b3142")
+            box.pack(fill="x", padx=14, pady=(0, 10))
+            left = ctk.CTkFrame(box, fg_color="transparent")
+            left.pack(side="left", fill="both", expand=True, padx=12, pady=10)
+            ctk.CTkLabel(left, text=title, font=("Segoe UI", 12, "bold"), text_color="#e5c158").pack(anchor="w")
+            ctk.CTkLabel(left, text=desc, font=("Segoe UI", 10), text_color="#9da5b4", wraplength=510, justify="left").pack(anchor="w", pady=(2, 0))
+            ctk.CTkButton(
+                box, text="📥 Zainstaluj filtr + dźwięki", width=185, height=34, corner_radius=8,
+                fg_color="#143d29", hover_color="#1b5438", border_width=1, border_color="#2ecc71",
+                font=("Segoe UI", 11, "bold"),
+                command=lambda fn=fname: self._install_filter_pack(fn),
+            ).pack(side="right", padx=12, pady=10)
+
+        self.lbl_filter_status = ctk.CTkLabel(
+            f_list,
+            text="Po instalacji wejdź w PoE 2: Options -> Game -> Item Filter i wybierz zainstalowany filtr.",
+            text_color="#a3e4d7", font=("Segoe UI", 10),
+        )
+        self.lbl_filter_status.pack(anchor="w", padx=14, pady=(0, 12))
+
+    def _choose_poe2_filters_dir(self) -> None:
+        from tkinter import filedialog
+        chosen = filedialog.askdirectory(initialdir=self._poe2_filters_dir(), title="Wybierz folder filtrów PoE 2")
+        if chosen:
+            self.cfg["poe2_filters_dir"] = chosen
+            self._save_config()
+            self.lbl_poe2_dir.configure(text=chosen)
+
+    def _open_poe2_filters_dir(self) -> None:
+        dst = self._poe2_filters_dir()
+        os.makedirs(dst, exist_ok=True)
+        try:
+            os.startfile(dst)
+        except Exception:
+            pass
+
+    def _install_filter_pack(self, filter_name: str) -> None:
+        import shutil
+        src_dir = self._filters_source_dir()
+        dst_dir = self._poe2_filters_dir()
+        src_filter = os.path.join(src_dir, filter_name)
+        if not os.path.exists(src_filter):
+            self.lbl_filter_status.configure(text=f"Błąd: brak pliku {filter_name} w paczce.", text_color="#e74c3c")
+            return
+        os.makedirs(dst_dir, exist_ok=True)
+        shutil.copy2(src_filter, os.path.join(dst_dir, filter_name))
+        mp3_count = 0
+        for f in os.listdir(src_dir):
+            if f.lower().endswith(".mp3"):
+                shutil.copy2(os.path.join(src_dir, f), os.path.join(dst_dir, f))
+                mp3_count += 1
+        msg = f"Zainstalowano {filter_name} + {mp3_count} dźwięków w folderze PoE 2!"
+        self.lbl_filter_status.configure(text=msg, text_color="#2ecc71")
+        self._log(f"[Filtry] {msg}")
 
     def _add_slider(self, parent, label_text: str, var, frm: float, to: float, res: float, compact: bool = False, fmt=None) -> None:
         fr = ctk.CTkFrame(parent, fg_color="transparent")
