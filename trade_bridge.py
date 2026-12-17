@@ -14,19 +14,28 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
     os.makedirs(storage_dir, exist_ok=True)
     win_ref = {"win": None}
 
-    def js_lookup(name: str) -> dict:
+    def js_lookup(name: str, gem_lvl: int | None = None) -> dict:
         win = win_ref["win"]
         if win is None:
             return {"error": "Brak okna WebView2"}
 
         # Używamy synchronicznego XMLHttpRequest wewnątrz zalogowanej sesji Edge WebView2
         # (pywebview evaluate_js nie czeka na async Promise)
+        q_obj: dict = {
+            "status": {"option": "available"},
+            "term": name,
+            "stats": [{"type": "and", "filters": []}],
+        }
+        if gem_lvl is not None and gem_lvl > 0:
+            q_obj["filters"] = {
+                "misc_filters": {
+                    "filters": {
+                        "gem_level": {"min": int(gem_lvl)},
+                    }
+                }
+            }
         payload = json.dumps({
-            "query": {
-                "status": {"option": "available"},
-                "term": name,
-                "stats": [{"type": "and", "filters": []}],
-            },
+            "query": q_obj,
             "sort": {"price": "asc"},
         })
         js = f"""
@@ -93,10 +102,12 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
             elif parsed.path == "/lookup":
                 qs = urllib.parse.parse_qs(parsed.query)
                 q = qs.get("q", [""])[0]
+                gem_lvl_raw = qs.get("gem_lvl", [""])[0]
+                gem_lvl = int(gem_lvl_raw) if gem_lvl_raw.isdigit() else None
                 if not q:
                     self._send_json({"error": "Brak parametru q"}, 400)
                 else:
-                    self._send_json(js_lookup(q))
+                    self._send_json(js_lookup(q, gem_lvl=gem_lvl))
             else:
                 self._send_json({"error": "Not found"}, 404)
 

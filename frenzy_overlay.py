@@ -1202,7 +1202,7 @@ del "%~f0"
             self.root.after(0, lambda err=str(e): messagebox.showerror("Błąd aktualizacji", f"Nie udało się pobrać/zainstalować:\n{err}"))
 
     @staticmethod
-    def _clean_trade_query(raw_text: str) -> tuple[str, int]:
+    def _extract_trade_query(raw_text: str) -> tuple[str, int, int | None]:
         t_clean = raw_text.strip()
         qty_m = re.match(r"^(\d+)\s*[x×]\s*(.+)$", t_clean, re.IGNORECASE)
         qty = int(qty_m.group(1)) if qty_m else 1
@@ -1210,6 +1210,20 @@ del "%~f0"
         # Rozdzielamy sklejone słowa OCR typu 'PrismaticAlloy' -> 'Prismatic Alloy'
         q = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", q)
         q = re.sub(r"\s+", " ", q).strip()
+        gem_lvl = None
+        gm = re.match(r"^(?:Skill|Spirit|Support)\s*(?:Level|Lvl)\s*(\d+)\s*:\s*(.+)$", q, re.IGNORECASE)
+        if gm:
+            gem_lvl = int(gm.group(1))
+            q = gm.group(2).strip()
+        else:
+            gm2 = re.match(r"^(?:Skill|Spirit|Support)\s*:\s*(.+)$", q, re.IGNORECASE)
+            if gm2:
+                q = gm2.group(1).strip()
+        return q, qty, gem_lvl
+
+    @staticmethod
+    def _clean_trade_query(raw_text: str) -> tuple[str, int]:
+        q, qty, _ = PoE2HelperApp._extract_trade_query(raw_text)
         return q, qty
 
     def _open_scan_logs(self) -> None:
@@ -1219,12 +1233,12 @@ del "%~f0"
         except Exception as e:
             self._log(f"[Logi] Nie udało się otworzyć folderu: {e}")
 
-    def _query_trade_bridge(self, item_name: str, diag_out: list[str] | None = None) -> tuple[float, str] | None:
+    def _query_trade_bridge(self, item_name: str, diag_out: list[str] | None = None, gem_lvl: int | None = None) -> tuple[float, str] | None:
         if not self._is_trade_bridge_alive():
             if diag_out is not None:
                 diag_out.append(f"TradeBridge offline dla '{item_name}'")
             return None
-        nkey = item_name.lower().strip()
+        nkey = f"{item_name.lower().strip()}|lvl={gem_lvl or 0}"
         now = time.time()
         if nkey in self.trade_cache and now - self.trade_cache[nkey][0] < 900:
             _, dval, pstr = self.trade_cache[nkey]
@@ -1235,6 +1249,8 @@ del "%~f0"
         try:
             q = urllib.parse.quote(item_name)
             url = f"http://127.0.0.1:{self.trade_port}/lookup?q={q}"
+            if gem_lvl is not None and gem_lvl > 0:
+                url += f"&gem_lvl={int(gem_lvl)}"
             with urllib.request.urlopen(url, timeout=12) as r:
                 data = json.loads(r.read().decode("utf-8"))
             if data.get("error"):
@@ -1433,7 +1449,7 @@ del "%~f0"
 
         def _count_slots(x0_c: int, tw_c: int, step_c: int) -> int:
             cnt = 0
-            for k in range(8):
+            for k in range(10):
                 sx = x0_c + k * step_c
                 ex = sx + tw_c
                 if ex >= len(col_mean):
@@ -1469,7 +1485,7 @@ del "%~f0"
                     for gap in range(g_min, g_max + 1):
                         step_c = tw_c + gap
                         slot_scores = []
-                        for k in range(8):
+                        for k in range(10):
                             sx = x0_c + k * step_c
                             ex = sx + tw_c
                             if ex >= len(col_mean):
@@ -1503,7 +1519,7 @@ del "%~f0"
                 return []
             x0, tw, step, n_slots = best_params
 
-        if n_slots > 8 or x0 > arr.shape[1] * 0.18:
+        if n_slots > 10 or x0 > arr.shape[1] * 0.18:
             return []
 
         # Przycinamy wysokość kafelka do kwadratu tw x tw wyśrodkowanego na pasku pergaminu
@@ -1664,12 +1680,12 @@ del "%~f0"
                         info["rect"] = rect
                         priced.append(info)
                         diag_lines.append(f"OCR [{score:.2f}] '{t_clean}' -> poe.ninja: {info['price_str']} ({info['category']})")
-                    elif t_low.replace(" ", "") in ("uniquejewellery", "uniquearmour", "uniqueweapon", "uniqueitem", "rareuniqueitem", "unique", "currency", "gems", "runes"):
-                        unknown.append({"kind": "category", "name": t_clean, "price_str": "Losowy (kategoria)", "category": "Kategoria", "total_div": -1.0, "rect": rect})
+                    elif t_low.replace(" ", "") in ("uniquejewellery", "uniquearmour", "uniqueweapon", "uniqueitem", "rareuniqueitem", "unique", "currency", "gems", "runes", "verisiumpile"):
+                        unknown.append({"kind": "category", "name": t_clean, "price_str": "Surowiec / Kat.", "category": "Kategoria", "total_div": -1.0, "rect": rect})
                         diag_lines.append(f"OCR [{score:.2f}] '{t_clean}' -> Kategoria nagrody")
                     else:
-                        clean_q, qty = self._clean_trade_query(t_clean)
-                        t_res = self._query_trade_bridge(clean_q, diag_lines) if trade_alive else None
+                        clean_q, qty, gem_lvl = self._extract_trade_query(t_clean)
+                        t_res = self._query_trade_bridge(clean_q, diag_lines, gem_lvl=gem_lvl) if trade_alive else None
                         if t_res:
                             unit_div, _ = t_res
                             tot_div = unit_div * qty
