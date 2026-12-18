@@ -7,10 +7,12 @@ CATEGORIES = [
     "Currency",
     "Fragments",
     "Runes",
+    "SoulCores",
     "Essences",
     "Delirium",
     "Ritual",
     "Expedition",
+    "Verisium",
     "Idols",
     "UncutGems",
 ]
