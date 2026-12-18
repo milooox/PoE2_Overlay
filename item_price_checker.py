@@ -160,7 +160,8 @@ def parse_poe2_clipboard(text: str) -> ParsedItem | None:
             elif "(enchant)" in low:
                 sec_kind = "enchant"
             tmpl, vals = normalize_mod_template(ln)
-            sel = is_high_value_mod(ln) and sec_kind == "explicit"
+            ic_low = item.item_class.lower()
+            sel = (is_high_value_mod(ln) or "jewel" in ic_low or "tablet" in ic_low) and sec_kind == "explicit"
             if vals:
                 v0 = vals[0]
                 if "level of" in low or (v0 <= 5 and v0 == int(v0)):

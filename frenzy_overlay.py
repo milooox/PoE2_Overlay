@@ -2267,29 +2267,28 @@ class PoE2HelperApp:
         ev.wait(timeout=0.5)
         return res[0]
 
-    def _price_stash_item_on_trade(self, raw: str, trade_alive: bool) -> tuple[float, str] | None:
-        """Wycenia pojedynczy Unique / Rare / Jewel / Tablet ze Stasha przez PoE Trade (z cache)."""
+    def _price_stash_item_on_trade(self, raw: str, trade_alive: bool) -> tuple[float | None, str | None, str]:
+        """Wycenia pojedynczy Unique / Rare / Jewel / Tablet ze Stasha przez PoE Trade (z cache i ochroną przed 429)."""
         if not trade_alive:
-            return None
+            return None, None, "trade_offline"
         item = parse_poe2_clipboard(raw)
         if not item:
-            return None
+            return None, None, "nie_item"
         rl = item.rarity.lower()
         if rl not in ("unique", "rare", "magic"):
-            return None
-        # Klucz cache: dla Uników nazwa, dla Rare/Magic hash modów
+            return None, None, "normal_baza"
         if rl == "unique":
             ckey = f"u:{item.name}:{item.base_type}"
         else:
             mods_sig = "|".join(f"{m.template}:{m.min_val}" for m in item.mods if m.selected)
             if not mods_sig:
-                return None
+                return None, None, "brak_perkow"
             ckey = f"r:{item.item_class}:{mods_sig}"
 
         now = time.time()
         if ckey in self.trade_cache and now - self.trade_cache[ckey][0] < 1800:
             _, dval, pstr = self.trade_cache[ckey]
-            return dval, pstr
+            return dval, pstr, "cache"
 
         if rl != "unique" and not self.stat_db.loaded:
             try:
@@ -2298,7 +2297,7 @@ class PoE2HelperApp:
                 if isinstance(sdata, dict) and sdata.get("result"):
                     self.stat_db.load_from_trade_json(sdata)
             except Exception:
-                return None
+                return None, None, "stats_err"
 
         filters: list[tuple[str, float | None]] = []
         if rl != "unique":
@@ -2309,29 +2308,40 @@ class PoE2HelperApp:
                 if sid:
                     filters.append((sid, m.min_val))
             if not filters:
-                return None
+                return None, None, "brak_stat_id"
 
-        try:
-            payload = build_trade_query(item, filters)
-            req = urllib.request.Request(
-                f"http://127.0.0.1:{self.trade_port}/search_raw",
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=10) as r:
-                res = json.loads(r.read().decode("utf-8"))
-            prices = [p for p in (res.get("prices") or []) if isinstance(p, dict) and p.get("amount") is not None and p.get("currency")]
-            if not prices:
-                return None
-            dval = self.market.trade_price_to_div(float(prices[0]["amount"]), str(prices[0]["currency"]))
-            pstr = self.market.format_price(dval)
-            self.trade_cache[ckey] = (now, dval, pstr)
-            self._save_trade_cache()
-            time.sleep(0.45)
-            return dval, pstr
-        except Exception:
-            return None
+        payload = build_trade_query(item, filters)
+        for attempt in range(2):
+            try:
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{self.trade_port}/search_raw",
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    res = json.loads(r.read().decode("utf-8"))
+                err_txt = str(res.get("error", ""))
+                if "429" in err_txt:
+                    if attempt == 0:
+                        time.sleep(3.8)
+                        continue
+                    return None, None, "429_limit"
+                if err_txt:
+                    return None, None, "trade_err"
+                prices = [p for p in (res.get("prices") or []) if isinstance(p, dict) and p.get("amount") is not None and p.get("currency")]
+                if not prices:
+                    time.sleep(1.1)
+                    return None, None, "0_ofert"
+                dval = self.market.trade_price_to_div(float(prices[0]["amount"]), str(prices[0]["currency"]))
+                pstr = self.market.format_price(dval)
+                self.trade_cache[ckey] = (now, dval, pstr)
+                self._save_trade_cache()
+                time.sleep(1.25)
+                return dval, pstr, "ok"
+            except Exception:
+                return None, None, "exc"
+        return None, None, "429_limit"
 
     def _start_stash_scan(self, tabs_count: int, skip_gems: bool, skip_currency: bool, use_trade: bool, on_progress, on_done) -> None:
         if self.scanning_stash:
@@ -2356,6 +2366,7 @@ class PoE2HelperApp:
                 trade_alive = use_trade and self._is_trade_bridge_alive()
                 totals: dict[str, dict] = {}
                 unpriced: list[str] = []
+                reasons: dict[str, int] = {}
                 aborted = False
                 for t_idx in range(tabs_count):
                     if (u32.GetAsyncKeyState(0x1B) & 0x8000) or not is_poe2_foreground():
@@ -2397,13 +2408,13 @@ class PoE2HelperApp:
                             entry["qty"] += qty
                             entry["div"] += float(info["total_div"])
                         elif use_trade:
-                            t_res = self._price_stash_item_on_trade(raw, trade_alive)
-                            if t_res:
-                                dval, _pstr = t_res
+                            dval, _pstr, rsn = self._price_stash_item_on_trade(raw, trade_alive)
+                            if dval is not None:
                                 entry = totals.setdefault(f"{name} [Trade]", {"qty": 0, "div": 0.0})
                                 entry["qty"] += qty
                                 entry["div"] += dval * qty
                             else:
+                                reasons[rsn] = reasons.get(rsn, 0) + 1
                                 unpriced.append(name)
                         else:
                             unpriced.append(name)
@@ -2422,8 +2433,10 @@ class PoE2HelperApp:
                     for k, v in sorted_items
                 ]
                 if unpriced:
+                    rsn_txt = ", ".join(f"{k}: {v}" for k, v in sorted(reasons.items(), key=lambda x: -x[1]))
                     lines.append("")
-                    lines.append(f"--- Niewycenione ({len(unpriced)}): {', '.join(unpriced[:15])}{'...' if len(unpriced) > 15 else ''} ---")
+                    lines.append(f"--- Niewycenione ({len(unpriced)}) [{rsn_txt}] ---")
+                    lines.append(", ".join(unpriced[:20]) + ("..." if len(unpriced) > 20 else ""))
                 status_prefix = "Przerwano (Esc) • " if aborted else ""
                 summary = f"{status_prefix}💰 Suma Stasha: {self.market.format_price(sum_div)} ({sum_div:.2f} div, {len(sorted_items)} wycenionych)"
                 self._save_stash_cache(summary, lines)
