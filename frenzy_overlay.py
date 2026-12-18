@@ -27,7 +27,7 @@ from mouse_helper import MouseScrollClicker, is_poe2_foreground
 from quest_ocr_tracker import QuestOcrTracker
 from rune_scanner import RuneScanner
 from settings_window import SettingsWindow
-from ui_theme import THEME, enable_dark_titlebar
+from ui_theme import THEME, MODULE_DEFS, enable_dark_titlebar, make_glass_card_image
 import updater
 
 APP_VERSION = "1.0.5"
@@ -197,7 +197,6 @@ class PoE2HelperApp:
         self.root.configure(fg_color=THEME["BG_ROOT"])
         self.root.geometry("860x580")
         self.root.resizable(False, False)
-        self.root.attributes("-alpha", 0.93)
         self.root.protocol("WM_DELETE_WINDOW", self._quit)
         self.logs_visible = False
         self._apply_app_icon()
@@ -331,10 +330,26 @@ class PoE2HelperApp:
             self.log_box.see("end")
             self.log_box.configure(state="disabled")
 
+    def _apply_glass(self, widget: ctk.CTkFrame, x: int, y: int, w: int, h: int) -> None:
+        if not getattr(self, "_bg_pil_860", None):
+            return
+        glass_pil, avg_hex = make_glass_card_image(self._bg_pil_860, x, y, w, h)
+        gimg = ctk.CTkImage(light_image=glass_pil, dark_image=glass_pil, size=(w, h))
+        if not hasattr(self, "_glass_refs"):
+            self._glass_refs = []
+        self._glass_refs.append(gimg)
+        widget.configure(fg_color=avg_hex)
+        lbl = ctk.CTkLabel(widget, image=gimg, text="")
+        lbl.place(x=0, y=0, relwidth=1, relheight=1)
+        lbl.lower()
+
     def _build_ui(self) -> None:
+        self._bg_pil_860 = None
+        self._glass_refs = []
         bg_path = self._asset_path("bg_theme.png")
         if os.path.exists(bg_path):
             bg_img = Image.open(bg_path)
+            self._bg_pil_860 = bg_img.convert("RGB").resize((860, 580), Image.Resampling.LANCZOS)
             self._bg_ctk_img = ctk.CTkImage(light_image=bg_img, dark_image=bg_img, size=(860, 580))
             self.bg_label = ctk.CTkLabel(self.root, image=self._bg_ctk_img, text="")
             self.bg_label.place(x=0, y=0, relwidth=1, relheight=1)
@@ -344,6 +359,7 @@ class PoE2HelperApp:
             self.root, fg_color=THEME["BG_CARD"], corner_radius=10,
             border_width=1, border_color=THEME["BORDER_SUBTLE"], width=812, height=48,
         )
+        self._apply_glass(header, 24, 18, 812, 48)
         header.place(x=24, y=18)
         header.pack_propagate(False)
 
@@ -389,12 +405,12 @@ class PoE2HelperApp:
         self._build_expedition_tab()
         self._build_filters_tab()
         self._build_campaign_tab()
-        self._switch_tab("frenzy")
 
         footer = ctk.CTkFrame(
             self.root, fg_color=THEME["BG_CARD"], corner_radius=8,
             border_width=1, border_color=THEME["BORDER_SUBTLE"], width=812, height=28,
         )
+        self._apply_glass(footer, 24, 534, 812, 28)
         footer.place(x=24, y=534)
         footer.pack_propagate(False)
         self.lbl_footer_keys = ctk.CTkLabel(
@@ -430,32 +446,57 @@ class PoE2HelperApp:
             font=("Consolas", 10), corner_radius=8, border_width=1, border_color=THEME["BORDER_SUBTLE"], state="disabled"
         )
         self.log_box.pack(fill="both", expand=True, padx=10, pady=(0, 8))
+        self._current_tab = "frenzy"
+        self._apply_enabled_modules()
+
+    def _is_module_enabled(self, key: str) -> bool:
+        mods = self.cfg.get("enabled_modules")
+        if not isinstance(mods, dict):
+            return True
+        return bool(mods.get(key, True))
+
+    def _apply_enabled_modules(self) -> None:
+        enabled = [(k, lbl) for k, lbl, _desc in MODULE_DEFS if self._is_module_enabled(k)]
+        if hasattr(self, "nav_tabs"):
+            vals = [lbl for _k, lbl in enabled] or ["Brak modułów"]
+            self.nav_tabs.configure(values=vals)
+        if not enabled:
+            self._switch_tab("")
+        elif not self._is_module_enabled(getattr(self, "_current_tab", "frenzy")):
+            self._switch_tab(enabled[0][0])
+        else:
+            self._switch_tab(self._current_tab)
+
+        if not self._is_module_enabled("frenzy"):
+            if getattr(self, "running", False):
+                self._toggle_running()
+            self.mouse_clicker.configure(wheel_enabled=False, hold_mmb_enabled=False)
+        else:
+            self._apply_mouse_settings()
+
+        if not self._is_module_enabled("exp") and hasattr(self, "exp_ov"):
+            self._hide_exp_overlay()
+        if not self._is_module_enabled("camp") and hasattr(self, "camp_ov"):
+            self._hide_campaign_overlay()
 
     def _open_settings(self) -> None:
         SettingsWindow(self, APP_VERSION)
 
     def _on_nav_tab(self, val: str) -> None:
-        mapping = {
-            "🎯 Frenzy": "frenzy",
-            "🧭 Ekspedycja": "exp",
-            "🎛️ Filtry": "filters",
-            "🗺️ Kampania": "camp",
-        }
-        self._switch_tab(mapping.get(val, "frenzy"))
+        mapping = {lbl: k for k, lbl, _d in MODULE_DEFS}
+        if val in mapping:
+            self._switch_tab(mapping[val])
 
     def _switch_tab(self, which: str) -> None:
-        for k, items in self._tab_widgets.items():
+        self._current_tab = which
+        for _k, items in self._tab_widgets.items():
             for w, _kw in items:
                 w.place_forget()
         for w, kw in self._tab_widgets.get(which, []):
             w.place(**kw)
-        nav_map = {
-            "frenzy": "🎯 Frenzy",
-            "exp": "🧭 Ekspedycja",
-            "filters": "🎛️ Filtry",
-            "camp": "🗺️ Kampania",
-        }
-        self.nav_var.set(nav_map.get(which, "🎯 Frenzy"))
+        nav_map = {k: lbl for k, lbl, _d in MODULE_DEFS}
+        if which in nav_map:
+            self.nav_var.set(nav_map[which])
 
     def _toggle_logs_drawer(self) -> None:
         self.logs_visible = not self.logs_visible
@@ -502,6 +543,7 @@ class PoE2HelperApp:
 
         f_disp = self._make_card(self.root, "🖥 Wygląd nakładki")
         f_disp.configure(width=400, height=248)
+        self._apply_glass(f_disp, 24, 134, 400, 248)
         f_disp.pack_propagate(False)
 
         s1 = ctk.CTkFrame(f_disp, fg_color="transparent")
@@ -528,6 +570,7 @@ class PoE2HelperApp:
 
         f_mouse = self._make_card(self.root, "🖱️ Myszka PoE 2 (aktywna w oknie gry)")
         f_mouse.configure(width=400, height=248)
+        self._apply_glass(f_mouse, 436, 134, 400, 248)
         f_mouse.pack_propagate(False)
 
         self.var_mouse_wheel = tk.BooleanVar(value=bool(self.cfg.get("mouse_wheel_click", False)))
@@ -583,6 +626,7 @@ class PoE2HelperApp:
     def _build_expedition_tab(self) -> None:
         f_mkt = self._make_card(self.root, "⚖️ Status rynku (poe.ninja)")
         f_mkt.configure(width=442, height=224)
+        self._apply_glass(f_mkt, 24, 78, 442, 224)
         f_mkt.pack_propagate(False)
 
         cur_row = ctk.CTkFrame(f_mkt, fg_color="transparent")
@@ -624,6 +668,7 @@ class PoE2HelperApp:
 
         f_ctrl = self._make_card(self.root, "✦ Skaner Ekspedycji")
         f_ctrl.configure(width=358, height=224)
+        self._apply_glass(f_ctrl, 478, 78, 358, 224)
         f_ctrl.pack_propagate(False)
 
         hk = self.cfg.get("exp_hotkey", "F8")
@@ -650,6 +695,7 @@ class PoE2HelperApp:
 
         f_sum = self._make_card(self.root, "◆ Ściągawka Tierów Run (ikony Ekspedycji)")
         f_sum.configure(width=812, height=164)
+        self._apply_glass(f_sum, 24, 314, 812, 164)
         f_sum.pack_propagate(False)
 
         runes_row = ctk.CTkFrame(f_sum, fg_color="transparent")
@@ -705,6 +751,7 @@ class PoE2HelperApp:
             self.root, fg_color=THEME["BG_CARD"], corner_radius=10,
             border_width=1, border_color=THEME["BORDER_SUBTLE"], width=812, height=48,
         )
+        self._apply_glass(top_bar, 24, 78, 812, 48)
         top_bar.pack_propagate(False)
         self.lbl_poe2_dir = ctk.CTkLabel(
             top_bar, text=f"Folder docelowy: {self._poe2_filters_dir()}",
@@ -719,6 +766,7 @@ class PoE2HelperApp:
 
         f_list = self._make_card(self.root, "🎛️ Filtry kasynowe PoE 2")
         f_list.configure(width=812, height=318)
+        self._apply_glass(f_list, 24, 138, 812, 318)
         f_list.pack_propagate(False)
         self.filter_install_btns: dict[str, ctk.CTkButton] = {}
         dst_dir = self._poe2_filters_dir()
@@ -791,6 +839,7 @@ class PoE2HelperApp:
     def _build_campaign_tab(self) -> None:
         f_ctrl = self._make_card(self.root)
         f_ctrl.configure(width=812, height=52)
+        self._apply_glass(f_ctrl, 24, 78, 812, 52)
         f_ctrl.pack_propagate(False)
         crow = ctk.CTkFrame(f_ctrl, fg_color="transparent")
         crow.pack(fill="x", padx=14, pady=10)
@@ -827,6 +876,7 @@ class PoE2HelperApp:
 
         f_step = self._make_card(self.root, "Checklista (poe2way.com)")
         f_step.configure(width=812, height=380)
+        self._apply_glass(f_step, 24, 142, 812, 380)
         f_step.pack_propagate(False)
         sbar = ctk.CTkFrame(f_step, fg_color="transparent")
         sbar.pack(fill="x", padx=14, pady=(0, 8))
@@ -1052,7 +1102,7 @@ class PoE2HelperApp:
 
     def _poll_client_log(self) -> None:
         try:
-            if self.cfg.get("camp_auto_log", True):
+            if self._is_module_enabled("camp") and self.cfg.get("camp_auto_log", True):
                 changed = False
                 for kind, val in self.log_watcher.poll_events():
                     if kind == "area":
@@ -1080,7 +1130,8 @@ class PoE2HelperApp:
     def _poll_quest_ocr(self) -> None:
         try:
             if (
-                self.cfg.get("camp_quest_ocr", False)
+                self._is_module_enabled("camp")
+                and self.cfg.get("camp_quest_ocr", False)
                 and not self.scanning_quest
                 and not self.scanning_exp
                 and is_poe2_foreground()
@@ -1983,11 +2034,12 @@ class PoE2HelperApp:
             ):
                 pressed = False
 
-            if pressed and not self.exp_hotkey_down:
-                self.exp_hotkey_down = True
-                self._trigger_exp_scan()
-            elif not pressed:
-                self.exp_hotkey_down = False
+            if self._is_module_enabled("exp"):
+                if pressed and not self.exp_hotkey_down:
+                    self.exp_hotkey_down = True
+                    self._trigger_exp_scan()
+                elif not pressed:
+                    self.exp_hotkey_down = False
         except Exception as e:
             self._log(f"[Skrót] Błąd pętli skrótów: {e}")
 
