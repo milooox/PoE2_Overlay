@@ -208,6 +208,78 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
         except Exception as e:
             return {"error": str(e)}
 
+    def js_search_raw(payload_str: str) -> dict:
+        win = win_ref["win"]
+        cdp_port = win_ref["cdp_port"]
+        if win is None and cdp_port is None:
+            return {"error": "Brak okna WebView2"}
+        js = f"""
+        (function() {{
+            try {{
+                var xhr = new XMLHttpRequest();
+                xhr.open('POST', {json.dumps(API_SEARCH)}, false);
+                xhr.setRequestHeader('Content-Type', 'application/json');
+                xhr.send({json.dumps(payload_str)});
+                if (xhr.status < 200 || xhr.status >= 300) {{
+                    return {{ error: 'Search HTTP ' + xhr.status, detail: (xhr.responseText || '').slice(0, 200) }};
+                }}
+                var sData = JSON.parse(xhr.responseText);
+                var ids = (sData.result || []).slice(0, 6);
+                if (!ids.length) {{
+                    return {{ total: sData.total || 0, prices: [], query_id: sData.id || '' }};
+                }}
+                var fxhr = new XMLHttpRequest();
+                fxhr.open('GET', '/api/trade2/fetch/' + ids.join(',') + '?query=' + encodeURIComponent(sData.id), false);
+                fxhr.send(null);
+                if (fxhr.status < 200 || fxhr.status >= 300) {{
+                    return {{ error: 'Fetch HTTP ' + fxhr.status, detail: (fxhr.responseText || '').slice(0, 200) }};
+                }}
+                var fData = JSON.parse(fxhr.responseText);
+                var prices = (fData.result || []).map(function(r) {{
+                    return r && r.listing && r.listing.price;
+                }}).filter(Boolean);
+                return {{ total: sData.total || 0, prices: prices, query_id: sData.id || '' }};
+            }} catch (e) {{
+                return {{ error: String(e) }};
+            }}
+        }})()
+        """
+        try:
+            if win is not None:
+                res = win.evaluate_js(js)
+                return res if isinstance(res, dict) else {"error": "Pusta odpowiedź z Trade"}
+            return _cdp_eval_js(cdp_port, js)
+        except Exception as e:
+            return {"error": str(e)}
+
+    def js_get_stats() -> dict:
+        win = win_ref["win"]
+        cdp_port = win_ref["cdp_port"]
+        if win is None and cdp_port is None:
+            return {"error": "Brak okna WebView2"}
+        js = """
+        (function() {
+            try {
+                var xhr = new XMLHttpRequest();
+                xhr.open('GET', '/api/trade2/data/stats', false);
+                xhr.send(null);
+                if (xhr.status < 200 || xhr.status >= 300) {
+                    return { error: 'Stats HTTP ' + xhr.status };
+                }
+                return JSON.parse(xhr.responseText);
+            } catch (e) {
+                return { error: String(e) };
+            }
+        })()
+        """
+        try:
+            if win is not None:
+                res = win.evaluate_js(js)
+                return res if isinstance(res, dict) else {"error": "Pusta odpowiedź stats"}
+            return _cdp_eval_js(cdp_port, js)
+        except Exception as e:
+            return {"error": str(e)}
+
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, format, *args):
             pass
@@ -235,6 +307,8 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
                 if win_ref["win"]:
                     win_ref["win"].hide()
                 self._send_json({"ok": True})
+            elif parsed.path == "/stats":
+                self._send_json(js_get_stats())
             elif parsed.path == "/lookup":
                 qs = urllib.parse.parse_qs(parsed.query)
                 q = qs.get("q", [""])[0]
@@ -244,6 +318,18 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
                     self._send_json({"error": "Brak parametru q"}, 400)
                 else:
                     self._send_json(js_lookup(q, gem_lvl=gem_lvl))
+            else:
+                self._send_json({"error": "Not found"}, 404)
+
+        def do_POST(self):
+            if self.headers.get("Origin") or self.headers.get("Sec-Fetch-Site") == "cross-site":
+                self._send_json({"error": "Forbidden"}, 403)
+                return
+            parsed = urllib.parse.urlparse(self.path)
+            if parsed.path == "/search_raw":
+                clen = int(self.headers.get("Content-Length", "0") or 0)
+                body = self.rfile.read(min(clen, 131072)).decode("utf-8", errors="ignore")
+                self._send_json(js_search_raw(body))
             else:
                 self._send_json({"error": "Not found"}, 404)
 

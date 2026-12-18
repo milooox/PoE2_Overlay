@@ -36,11 +36,13 @@ class SettingsWindow(ctk.CTkToplevel):
         tabs.pack(fill="both", expand=True, padx=14, pady=14)
 
         t_gen = tabs.add("Ogólne")
+        t_keys = tabs.add("Skróty klawiszowe")
         t_frenzy = tabs.add("Kalibracja Frenzy")
         t_exp = tabs.add("Ekspedycja & Trade")
         t_paths = tabs.add("Ścieżki i OCR")
 
         self._build_general(t_gen, app_version)
+        self._build_hotkeys(t_keys)
         self._build_frenzy(t_frenzy)
         self._build_exp(t_exp)
         self._build_paths(t_paths)
@@ -166,7 +168,6 @@ class SettingsWindow(ctk.CTkToplevel):
 
         r1 = ctk.CTkFrame(parent, fg_color="transparent")
         r1.pack(fill="x", padx=12, pady=(0, 8))
-        self._btn_sec(r1, "⌨️ Zmień klawisz skanu", self._rebind_hotkey, width=175).pack(side="left", padx=(0, 8))
         self._btn_sec(r1, "📐 Zaznacz okno Ekspedycji", self.app._select_exp_area, width=190).pack(side="left")
 
         r2 = ctk.CTkFrame(parent, fg_color="transparent")
@@ -183,9 +184,30 @@ class SettingsWindow(ctk.CTkToplevel):
         ).pack(anchor="w", padx=12, pady=(6, 6))
         self._btn_sec(parent, "🌐 Otwórz / Połącz z PoE Trade", self.app._open_trade_login, width=220).pack(anchor="w", padx=12)
 
-    def _rebind_hotkey(self) -> None:
+    def _build_hotkeys(self, parent) -> None:
+        ctk.CTkLabel(
+            parent, text="Skróty klawiszowe w grze",
+            font=("Segoe UI", 12, "bold"), text_color=THEME["ACCENT_GOLD"],
+        ).pack(anchor="w", padx=12, pady=(10, 8))
+
+        def _hk_row(label_txt: str, cur_key: str, target: str) -> None:
+            box = ctk.CTkFrame(parent, fg_color=THEME["BG_INNER"], corner_radius=8)
+            box.pack(fill="x", padx=12, pady=(0, 8))
+            ctk.CTkLabel(box, text=label_txt, font=("Segoe UI", 11, "bold"), text_color=THEME["TEXT_MAIN"]).pack(side="left", padx=12, pady=10)
+            self._btn_sec(box, f"⌨️ Zmień ({cur_key})", lambda t=target: self._rebind_hotkey(t), width=165).pack(side="right", padx=10, pady=8)
+
+        _hk_row("Skaner Ekspedycji:", str(self.app.cfg.get("exp_hotkey", "F8")), "exp")
+        _hk_row("Wycena przedmiotu pod kursorem:", str(self.app.cfg.get("item_hotkey", "Alt + F")), "item")
+
+        ctk.CTkLabel(
+            parent,
+            text="Stałe skróty: F10 lub Shift + N (zamknij aplikację)  •  Esc (ukryj nakładkę)",
+            font=("Segoe UI", 10), text_color=THEME["TEXT_MUTED"],
+        ).pack(anchor="w", padx=12, pady=(6, 0))
+
+    def _rebind_hotkey(self, target: str = "exp") -> None:
         self.destroy()
-        self.app._start_hotkey_capture()
+        self.app._start_hotkey_capture(target=target)
 
     def _build_paths(self, parent) -> None:
         ctk.CTkLabel(
@@ -247,3 +269,123 @@ class ChangelogWindow(ctk.CTkToplevel):
             fg_color=THEME["BTN_PRIMARY"], hover_color=THEME["BTN_PRIMARY_HOVER"],
             font=("Segoe UI", 12, "bold"), command=self.destroy,
         ).pack(pady=(0, 14))
+
+
+class ItemPriceWindow(ctk.CTkToplevel):
+    """Pływające okienko wyceny przedmiotu pod kursorem (perki + PoE 2 Trade / poe.ninja)."""
+
+    def __init__(self, app, item, ninja_info: dict | None = None) -> None:
+        super().__init__(app.root)
+        self.app = app
+        self.item = item
+        self.title(f"Wycena — {item.name or item.base_type}")
+        self.geometry("500x520")
+        self.resizable(False, False)
+        self.configure(fg_color=THEME["BG_ROOT"])
+        try:
+            self.attributes("-topmost", True)
+            self.attributes("-alpha", 0.95)
+        except Exception:
+            pass
+        enable_dark_titlebar(self)
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.after(50, self.focus_force)
+
+        rarity_colors = {
+            "unique": "#AF6025",
+            "rare": "#F1C40F",
+            "magic": "#8888FF",
+            "currency": THEME["ACCENT_GOLD"],
+            "gem": "#1BA29B",
+        }
+        rcol = rarity_colors.get(item.rarity.lower(), THEME["TEXT_MAIN"])
+
+        hdr = ctk.CTkFrame(self, fg_color=THEME["BG_CARD"], corner_radius=10, border_width=1, border_color=THEME["BORDER_SUBTLE"])
+        hdr.pack(fill="x", padx=14, pady=(12, 8))
+        title_txt = item.name if item.name == item.base_type or not item.base_type else f"{item.name} ({item.base_type})"
+        ctk.CTkLabel(hdr, text=title_txt, font=("Segoe UI", 14, "bold"), text_color=rcol, anchor="w").pack(fill="x", padx=12, pady=(8, 2))
+        meta_parts = [item.rarity]
+        if item.item_level:
+            meta_parts.append(f"iLvl {item.item_level}")
+        if item.gem_level:
+            meta_parts.append(f"Lvl {item.gem_level}")
+        if item.corrupted:
+            meta_parts.append("Corrupted")
+        ctk.CTkLabel(hdr, text="  •  ".join(meta_parts), font=("Segoe UI", 10), text_color=THEME["TEXT_MUTED"], anchor="w").pack(fill="x", padx=12, pady=(0, 8))
+
+        self.lbl_result = ctk.CTkLabel(
+            self, text=f"💰 poe.ninja: {ninja_info['price_str']} ({ninja_info['category']})" if ninja_info else "Wybierz perki i kliknij Szukaj na PoE Trade...",
+            font=("Segoe UI", 12, "bold"), text_color=THEME["TIER_A"] if ninja_info else THEME["ACCENT_GOLD"],
+            fg_color=THEME["BG_CARD"], corner_radius=8, height=36,
+        )
+        self.lbl_result.pack(fill="x", padx=14, pady=(0, 8))
+
+        mods_frame = ctk.CTkScrollableFrame(self, height=200, fg_color=THEME["BG_CARD"], corner_radius=10, border_width=1, border_color=THEME["BORDER_SUBTLE"])
+        mods_frame.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+
+        self._mod_controls: list[tuple[object, tk.BooleanVar, tk.StringVar]] = []
+        if not item.mods:
+            ctk.CTkLabel(mods_frame, text="Brak modyfikatorów (perków) na tym przedmiocie.", font=("Segoe UI", 11), text_color=THEME["TEXT_MUTED"]).pack(pady=16)
+        else:
+            for mod in item.mods:
+                row = ctk.CTkFrame(mods_frame, fg_color=THEME["BG_INNER"], corner_radius=7)
+                row.pack(fill="x", padx=6, pady=3)
+                v_chk = tk.BooleanVar(value=bool(mod.selected))
+                v_min = tk.StringVar(value="" if mod.min_val is None else str(mod.min_val))
+                ctk.CTkCheckBox(
+                    row, text=mod.raw, variable=v_chk, width=24,
+                    fg_color=THEME["BTN_PRIMARY"], border_color=THEME["BORDER_SUBTLE"],
+                    font=("Segoe UI", 10), text_color=THEME["TEXT_MAIN"],
+                ).pack(side="left", fill="x", expand=True, padx=(8, 6), pady=5)
+                if mod.values:
+                    ctk.CTkEntry(
+                        row, textvariable=v_min, width=54, height=24, justify="center",
+                        fg_color=THEME["BG_ROOT"], border_color=THEME["BORDER_SUBTLE"], text_color=THEME["ACCENT_GOLD"],
+                        font=("Consolas", 10),
+                    ).pack(side="right", padx=(0, 8), pady=4)
+                self._mod_controls.append((mod, v_chk, v_min))
+
+        self.lbl_listings = ctk.CTkLabel(
+            self, text="", font=("Consolas", 10), text_color=THEME["TEXT_MAIN"],
+            fg_color=THEME["BG_CARD"], corner_radius=8, justify="left", anchor="w", padx=12, pady=8,
+        )
+        self.lbl_listings.pack(fill="x", padx=14, pady=(0, 8))
+
+        btns = ctk.CTkFrame(self, fg_color="transparent")
+        btns.pack(fill="x", padx=14, pady=(0, 12))
+        self.btn_search = ctk.CTkButton(
+            btns, text="🔍 Szukaj na PoE Trade", height=34, corner_radius=8,
+            fg_color=THEME["BTN_PRIMARY"], hover_color=THEME["BTN_PRIMARY_HOVER"],
+            font=("Segoe UI", 12, "bold"), command=self._run_trade_search,
+        )
+        self.btn_search.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        ctk.CTkButton(
+            btns, text="Zamknij (Esc)", width=115, height=34, corner_radius=8,
+            fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
+            font=("Segoe UI", 11), command=self.destroy,
+        ).pack(side="right")
+
+        if not ninja_info:
+            self.after(120, self._run_trade_search)
+
+    def _run_trade_search(self) -> None:
+        selected: list[tuple[object, float | None]] = []
+        for mod, v_chk, v_min in self._mod_controls:
+            if not v_chk.get():
+                continue
+            mv = None
+            raw_m = v_min.get().strip().replace(",", ".")
+            if raw_m:
+                try:
+                    mv = float(raw_m)
+                except ValueError:
+                    mv = None
+            selected.append((mod, mv))
+        self.lbl_result.configure(text="⏳ Szukanie podobnych ofert na PoE 2 Trade...", text_color=THEME["TIER_S"])
+        self.app._price_item_on_trade_async(self.item, selected, self._on_trade_done)
+
+    def _on_trade_done(self, summary: str, listings_txt: str, is_ok: bool) -> None:
+        if not self.winfo_exists():
+            return
+        self.lbl_result.configure(text=summary, text_color=THEME["TIER_A"] if is_ok else "#e67e22")
+        self.lbl_listings.configure(text=listings_txt)

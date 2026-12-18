@@ -26,7 +26,8 @@ from market_prices import EXPEDITION_RUNE_TIERS, MarketDatabase
 from mouse_helper import MouseScrollClicker, is_poe2_foreground
 from quest_ocr_tracker import QuestOcrTracker
 from rune_scanner import RuneScanner
-from settings_window import ChangelogWindow, SettingsWindow
+from settings_window import ChangelogWindow, ItemPriceWindow, SettingsWindow
+from item_price_checker import StatDatabase, build_trade_query, parse_poe2_clipboard
 from ui_theme import THEME, MODULE_DEFS, enable_dark_titlebar, make_glass_card_image
 import updater
 
@@ -191,8 +192,11 @@ class PoE2HelperApp:
         self.quest_ocr = QuestOcrTracker()
         self.scanning_quest = False
 
-        # Moduł Ekspedycji & Rynku + Trade Bridge
+        # Moduł Ekspedycji & Rynku + Trade Bridge + Item Price Checker
         self.market = MarketDatabase()
+        self.stat_db = StatDatabase()
+        self.item_hotkey_down = False
+        self._item_price_win = None
         self.ocr_engine = None
         self.ocr_lock = threading.Lock()
         self.scanning_exp = False
@@ -442,7 +446,7 @@ class PoE2HelperApp:
         footer.place(x=24, y=534)
         footer.pack_propagate(False)
         self.lbl_footer_keys = ctk.CTkLabel(
-            footer, text=f"F10 / Shift+N: zamknij  •  {self.cfg.get('exp_hotkey', 'F8')}: skanuj",
+            footer, text=self._footer_keys_text(),
             font=("Segoe UI", 10), text_color=THEME["TEXT_MUTED"],
         )
         self.lbl_footer_keys.pack(side="left", padx=(12, 0))
@@ -2005,8 +2009,13 @@ class PoE2HelperApp:
             self.exp_hide_after_id = None
         self._log(f"[Ekspedycja] Auto-ukrywanie nakładki: {'WYŁĄCZONE (przypięta)' if self.cfg['exp_pin'] else 'WŁĄCZONE'}")
 
-    def _start_hotkey_capture(self) -> None:
-        if hasattr(self, "btn_scan_now"):
+    def _footer_keys_text(self) -> str:
+        exp_hk = self.cfg.get("exp_hotkey", "F8")
+        item_hk = self.cfg.get("item_hotkey", "Alt + F")
+        return f"F10 / Shift+N: zamknij  •  {exp_hk}: skanuj  •  {item_hk}: wyceń item"
+
+    def _start_hotkey_capture(self, target: str = "exp") -> None:
+        if target == "exp" and hasattr(self, "btn_scan_now"):
             self.btn_scan_now.configure(text="⌨️ Naciśnij nowy klawisz...", fg_color=THEME["TIER_S"], text_color=THEME["BG_ROOT"])
         self.root.focus_force()
 
@@ -2037,20 +2046,112 @@ class PoE2HelperApp:
                 parts.append("Shift")
             parts.append(event.keysym.upper() if len(event.keysym) == 1 else event.keysym)
             label = " + ".join(parts)
-            self.cfg["exp_hotkey"] = label
-            self.cfg["exp_hotkey_spec"] = [vk, shift, alt, ctrl]
+            if target == "item":
+                self.cfg["item_hotkey"] = label
+                self.cfg["item_hotkey_spec"] = [vk, shift, alt, ctrl]
+            else:
+                self.cfg["exp_hotkey"] = label
+                self.cfg["exp_hotkey_spec"] = [vk, shift, alt, ctrl]
             self._save_config()
-            if hasattr(self, "btn_scan_now"):
+            if target == "exp" and hasattr(self, "btn_scan_now"):
                 self.btn_scan_now.configure(
                     text=f"▶ Skanuj teraz ({label})",
                     fg_color=THEME["BTN_PRIMARY"], text_color=THEME["TEXT_MAIN"],
                 )
             if hasattr(self, "lbl_footer_keys"):
-                self.lbl_footer_keys.configure(text=f"F10 / Shift+N: zamknij  •  {label}: skanuj")
+                self.lbl_footer_keys.configure(text=self._footer_keys_text())
             self.root.unbind("<KeyPress>")
-            self._log(f"[Ekspedycja] Ustawiono własny skrót skanowania: {label} (vk={vk}, alt={alt}, ctrl={ctrl}, shift={shift})")
+            self._log(f"[Skrót] Ustawiono skrót ({target}): {label} (vk={vk}, alt={alt}, ctrl={ctrl}, shift={shift})")
 
         self.root.bind("<KeyPress>", on_key)
+
+    @staticmethod
+    def _is_spec_pressed(u32, spec: list) -> bool:
+        vk, need_shift, need_alt, need_ctrl = int(spec[0]), bool(spec[1]), bool(spec[2]), bool(spec[3])
+        if not (u32.GetAsyncKeyState(vk) & 0x8000):
+            return False
+        if need_shift and not ((u32.GetAsyncKeyState(0x10) & 0x8000) or (u32.GetAsyncKeyState(0xA0) & 0x8000) or (u32.GetAsyncKeyState(0xA1) & 0x8000)):
+            return False
+        if need_alt and not ((u32.GetAsyncKeyState(0x12) & 0x8000) or (u32.GetAsyncKeyState(0xA4) & 0x8000) or (u32.GetAsyncKeyState(0xA5) & 0x8000)):
+            return False
+        if need_ctrl and not ((u32.GetAsyncKeyState(0x11) & 0x8000) or (u32.GetAsyncKeyState(0xA2) & 0x8000) or (u32.GetAsyncKeyState(0xA3) & 0x8000)):
+            return False
+        return True
+
+    def _trigger_item_price_check(self) -> None:
+        if not is_poe2_foreground():
+            return
+        u32 = ctypes.windll.user32
+        # Zwolnij Alt przed wysłaniem Ctrl+C, żeby gra nie zignorowała skrótu
+        for vk_rel in (0x12, 0xA4, 0xA5):
+            if u32.GetAsyncKeyState(vk_rel) & 0x8000:
+                u32.keybd_event(vk_rel, 0, 2, 0)
+        u32.keybd_event(0x11, 0, 0, 0)  # Ctrl down
+        u32.keybd_event(0x43, 0, 0, 0)  # C down
+        u32.keybd_event(0x43, 0, 2, 0)  # C up
+        u32.keybd_event(0x11, 0, 2, 0)  # Ctrl up
+        self.root.after(90, self._open_item_price_from_clipboard)
+
+    def _open_item_price_from_clipboard(self) -> None:
+        try:
+            clip = self.root.clipboard_get()
+        except Exception:
+            return
+        item = parse_poe2_clipboard(clip)
+        if not item:
+            return
+        ninja_info = self.market.parse_and_price_line(item.base_type or item.name)
+        if self._item_price_win and self._item_price_win.winfo_exists():
+            self._item_price_win.destroy()
+        self._item_price_win = ItemPriceWindow(self, item, ninja_info=ninja_info)
+
+    def _price_item_on_trade_async(self, item, selected_mods: list[tuple[object, float | None]], callback) -> None:
+        def worker():
+            try:
+                if not self._is_trade_bridge_alive():
+                    self.root.after(0, lambda: callback("PoE Trade niepołączony — zaloguj się w ⚙️ Ustawienia.", "", False))
+                    return
+                if selected_mods and not self.stat_db.loaded:
+                    with urllib.request.urlopen(f"http://127.0.0.1:{self.trade_port}/stats", timeout=10) as r:
+                        sdata = json.loads(r.read().decode("utf-8"))
+                    if isinstance(sdata, dict) and sdata.get("result"):
+                        self.stat_db.load_from_trade_json(sdata)
+
+                filters: list[tuple[str, float | None]] = []
+                for mod, mv in selected_mods:
+                    sid = mod.stat_id or self.stat_db.match_mod(mod)
+                    if sid:
+                        filters.append((sid, mv))
+
+                payload = build_trade_query(item, filters)
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{self.trade_port}/search_raw",
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=12) as r:
+                    res = json.loads(r.read().decode("utf-8"))
+                if res.get("error"):
+                    err = str(res["error"])
+                    self.root.after(0, lambda: callback(f"Błąd PoE Trade: {err}", "", False))
+                    return
+                prices = res.get("prices") or []
+                total = int(res.get("total", 0) or 0)
+                if not prices:
+                    self.root.after(0, lambda: callback("Brak ofert (0 wyników) — odznacz część perków.", "", False))
+                    return
+                lines = []
+                for idx, p in enumerate(prices[:6], 1):
+                    dval = self.market.trade_price_to_div(float(p["amount"]), str(p["currency"]))
+                    lines.append(f"#{idx}: {p['amount']} {p['currency']}  (≈ {self.market.format_price(dval)})")
+                best_d = self.market.trade_price_to_div(float(prices[0]["amount"]), str(prices[0]["currency"]))
+                summary = f"💰 Najniższa cena: {self.market.format_price(best_d)}  ({total} ofert)"
+                self.root.after(0, lambda: callback(summary, "\n".join(lines), True))
+            except Exception as e:
+                self.root.after(0, lambda err=str(e): callback(f"Błąd zapytania: {err}", "", False))
+
+        threading.Thread(target=worker, daemon=True).start()
 
     # ==================== SKRÓTY KLAWISZOWE ====================
     def _poll_hotkeys(self) -> None:
@@ -2066,38 +2167,27 @@ class PoE2HelperApp:
                 self._hide_exp_overlay()
 
             spec = self.cfg.get("exp_hotkey_spec")
-            if isinstance(spec, list) and len(spec) == 4 and int(spec[0] or 0) > 0:
-                vk, need_shift, need_alt, need_ctrl = int(spec[0]), bool(spec[1]), bool(spec[2]), bool(spec[3])
-            else:
+            if not (isinstance(spec, list) and len(spec) == 4 and int(spec[0] or 0) > 0):
                 hk = self.cfg.get("exp_hotkey", "F8")
-                vk, need_shift, need_alt, need_ctrl = HOTKEY_MAP.get(hk, (0x77, False, False, False))
+                spec = list(HOTKEY_MAP.get(hk, (0x77, False, False, False)))
 
-            pressed = bool(u32.GetAsyncKeyState(vk) & 0x8000)
-            if pressed and need_shift and not (
-                (u32.GetAsyncKeyState(0x10) & 0x8000)
-                or (u32.GetAsyncKeyState(0xA0) & 0x8000)
-                or (u32.GetAsyncKeyState(0xA1) & 0x8000)
-            ):
-                pressed = False
-            if pressed and need_alt and not (
-                (u32.GetAsyncKeyState(0x12) & 0x8000)
-                or (u32.GetAsyncKeyState(0xA4) & 0x8000)
-                or (u32.GetAsyncKeyState(0xA5) & 0x8000)
-            ):
-                pressed = False
-            if pressed and need_ctrl and not (
-                (u32.GetAsyncKeyState(0x11) & 0x8000)
-                or (u32.GetAsyncKeyState(0xA2) & 0x8000)
-                or (u32.GetAsyncKeyState(0xA3) & 0x8000)
-            ):
-                pressed = False
-
+            pressed = self._is_spec_pressed(u32, spec)
             if self._is_module_enabled("exp"):
                 if pressed and not self.exp_hotkey_down:
                     self.exp_hotkey_down = True
                     self._trigger_exp_scan()
                 elif not pressed:
                     self.exp_hotkey_down = False
+
+            item_spec = self.cfg.get("item_hotkey_spec")
+            if not (isinstance(item_spec, list) and len(item_spec) == 4 and int(item_spec[0] or 0) > 0):
+                item_spec = [0x46, False, True, False]  # Alt + F
+            ipressed = self._is_spec_pressed(u32, item_spec)
+            if ipressed and not self.item_hotkey_down:
+                self.item_hotkey_down = True
+                self._trigger_item_price_check()
+            elif not ipressed:
+                self.item_hotkey_down = False
         except Exception as e:
             self._log(f"[Skrót] Błąd pętli skrótów: {e}")
 
