@@ -252,6 +252,63 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
         except Exception as e:
             return {"error": str(e)}
 
+    def js_search_items(payload_str: str, limit: int = 10) -> dict:
+        win = win_ref["win"]
+        cdp_port = win_ref["cdp_port"]
+        if win is None and cdp_port is None:
+            return {"error": "Brak okna WebView2"}
+        lim = max(1, min(10, int(limit)))
+        js = f"""
+        (function() {{
+            try {{
+                var xhr = new XMLHttpRequest();
+                xhr.open('POST', {json.dumps(API_SEARCH)}, false);
+                xhr.setRequestHeader('Content-Type', 'application/json');
+                xhr.send({json.dumps(payload_str)});
+                if (xhr.status < 200 || xhr.status >= 300) {{
+                    return {{ error: 'Search HTTP ' + xhr.status, detail: (xhr.responseText || '').slice(0, 200) }};
+                }}
+                var sData = JSON.parse(xhr.responseText);
+                var ids = (sData.result || []).slice(0, {lim});
+                if (!ids.length) {{
+                    return {{ total: sData.total || 0, items: [], query_id: sData.id || '' }};
+                }}
+                var fxhr = new XMLHttpRequest();
+                fxhr.open('GET', '/api/trade2/fetch/' + ids.join(',') + '?query=' + encodeURIComponent(sData.id), false);
+                fxhr.send(null);
+                if (fxhr.status < 200 || fxhr.status >= 300) {{
+                    return {{ error: 'Fetch HTTP ' + fxhr.status, detail: (fxhr.responseText || '').slice(0, 200) }};
+                }}
+                var fData = JSON.parse(fxhr.responseText);
+                var items = (fData.result || []).map(function(r) {{
+                    if (!r || !r.item || !r.listing || !r.listing.price) return null;
+                    return {{
+                        id: r.id || '',
+                        name: r.item.name || '',
+                        typeLine: r.item.typeLine || '',
+                        baseType: r.item.baseType || '',
+                        price: r.listing.price,
+                        whisper: r.listing.whisper || '',
+                        explicitMods: r.item.explicitMods || [],
+                        implicitMods: r.item.implicitMods || [],
+                        enchantMods: r.item.enchantMods || [],
+                        runeMods: r.item.runeMods || []
+                    }};
+                }}).filter(Boolean);
+                return {{ total: sData.total || 0, items: items, query_id: sData.id || '' }};
+            }} catch (e) {{
+                return {{ error: String(e) }};
+            }}
+        }})()
+        """
+        try:
+            if win is not None:
+                res = win.evaluate_js(js)
+                return res if isinstance(res, dict) else {"error": "Pusta odpowiedź z Trade"}
+            return _cdp_eval_js(cdp_port, js)
+        except Exception as e:
+            return {"error": str(e)}
+
     def js_get_stats() -> dict:
         win = win_ref["win"]
         cdp_port = win_ref["cdp_port"]
@@ -329,13 +386,13 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
                 self._send_json({"error": "Forbidden"}, 403)
                 return
             parsed = urllib.parse.urlparse(self.path)
-            if parsed.path == "/search_raw":
+            if parsed.path in ("/search_raw", "/search_items"):
                 try:
                     clen = max(0, min(int(self.headers.get("Content-Length", "0") or 0), 131072))
                 except ValueError:
                     clen = 0
                 body = self.rfile.read(clen).decode("utf-8", errors="ignore")
-                self._send_json(js_search_raw(body))
+                self._send_json(js_search_items(body) if parsed.path == "/search_items" else js_search_raw(body))
             else:
                 self._send_json({"error": "Not found"}, 404)
 

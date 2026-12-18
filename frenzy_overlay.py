@@ -763,10 +763,10 @@ class PoE2HelperApp:
         ).pack(anchor="w", padx=14, pady=(0, 8))
 
         ctk.CTkButton(
-            f_ctrl, text="📦 Skaner Stasha (zakładki)", height=32, corner_radius=8,
+            f_ctrl, text="🧠 Gear Optimizer (dobór itemów)", height=32, corner_radius=8,
             fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
             text_color=THEME["ACCENT_GOLD"], font=("Segoe UI", 11, "bold"),
-            command=self._open_stash_scanner,
+            command=self._open_gear_optimizer,
         ).pack(fill="x", padx=14, pady=(0, 10))
 
         f_sum = self._make_card(self.root, "◆ Ściągawka Tierów Run (ikony Ekspedycji)")
@@ -2520,6 +2520,13 @@ class PoE2HelperApp:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _open_gear_optimizer(self) -> None:
+        if getattr(self, "_gear_opt_win", None) and self._gear_opt_win.winfo_exists():
+            self._gear_opt_win.focus_force()
+            return
+        from gear_optimizer_ui import GearOptimizerWindow
+        self._gear_opt_win = GearOptimizerWindow(self)
+
     def _open_stash_scanner(self) -> None:
         if self._is_module_enabled("stash"):
             self._switch_tab("stash")
@@ -3247,6 +3254,7 @@ class PoE2HelperApp:
                 pass
         for w in (
             getattr(self, "_stash_win", None),
+            getattr(self, "_gear_opt_win", None),
             getattr(self, "_item_price_win", None),
             getattr(self, "stash_ov", None),
             getattr(self, "overlay", None),
