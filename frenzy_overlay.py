@@ -30,7 +30,7 @@ from settings_window import ChangelogWindow, SettingsWindow
 from ui_theme import THEME, MODULE_DEFS, enable_dark_titlebar, make_glass_card_image
 import updater
 
-APP_VERSION = "1.0.5"
+APP_VERSION = "1.0.6"
 DEFAULT_GITHUB_REPO = "milooox/PoE2_Overlay"
 
 RELEASE_NOTES_V105 = [
