@@ -163,9 +163,9 @@ class RuneScanner:
         else:
             win_w = arr.shape[1]
             w_min = max(18, int(strip_h * 0.88), int(win_w * 0.052))
-            w_max = min(max(w_min + 2, int(strip_h * 0.98)), max(w_min + 2, int(win_w * 0.058)))
+            w_max = min(max(w_min + 2, int(strip_h * 0.98)), max(w_min + 2, int(win_w * 0.070)))
             s_min = max(22, int(win_w * 0.068))
-            s_max = max(s_min + 2, int(win_w * 0.075))
+            s_max = max(s_min + 2, int(win_w * 0.085))
             x0_hi = min(len(col_mean) - w_min, x0_min + max(6, int(strip_h * 0.38)))
             best_score = -1e9
             best_params = None
