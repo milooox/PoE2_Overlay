@@ -19,7 +19,11 @@ import customtkinter as ctk
 from PIL import Image, ImageDraw, ImageGrab, ImageTk
 import numpy as np
 
+from filters_manager import AVAILABLE_FILTERS, FiltersManager
 from market_prices import EXPEDITION_RUNE_TIERS, MarketDatabase
+from mouse_helper import MouseScrollClicker
+from rune_scanner import RuneScanner
+import updater
 
 APP_VERSION = "1.0.5"
 
@@ -151,7 +155,10 @@ class PoE2HelperApp:
         self.last_log_tick = 0.0
         self.locked_scale = None
         self.templates = self._build_templates()
-        self.rune_templates = self._load_rune_templates()
+        self.rune_scanner = RuneScanner(self.runes_dir, threshold=float(self.cfg.get("rune_threshold", 0.62)), builtin_b64=BUILTIN_RUNE_B64)
+        self.rune_templates = self.rune_scanner.templates
+        self.filters_mgr = FiltersManager(self.app_dir)
+        self.mouse_clicker = MouseScrollClicker()
 
         # Moduł Ekspedycji & Rynku + Trade Bridge
         self.market = MarketDatabase()
@@ -174,7 +181,7 @@ class PoE2HelperApp:
         self.root = ctk.CTk()
         self.root.title(f"PoE2 Helper v{APP_VERSION}")
         self.root.configure(fg_color="#0f1117")
-        self.root.geometry("860x552")
+        self.root.geometry("860x615")
         self.root.resizable(False, False)
         self.root.protocol("WM_DELETE_WINDOW", self._quit)
         self.logs_visible = False
@@ -183,6 +190,7 @@ class PoE2HelperApp:
         self._build_ui()
         self._build_overlay_window()
         self._build_exp_overlay_window()
+        self._apply_mouse_settings()
 
         self._log(f"Start: ekran {self.sw}x{self.sh}, wzorce run={len(self.rune_templates)}")
         self._refresh_market_async()
@@ -257,25 +265,10 @@ class PoE2HelperApp:
         return out
 
     def _load_rune_templates(self) -> dict[str, np.ndarray]:
-        for rname, rb64 in BUILTIN_RUNE_B64.items():
-            p = os.path.join(self.runes_dir, f"{rname}.png")
-            if not os.path.exists(p):
-                try:
-                    with open(p, "wb") as f:
-                        f.write(base64.b64decode(rb64))
-                except Exception:
-                    pass
-
-        loaded: dict[str, np.ndarray] = {}
-        for fname in os.listdir(self.runes_dir):
-            if fname.lower().endswith((".png", ".jpg", ".jpeg")):
-                rname = os.path.splitext(fname)[0]
-                try:
-                    im = Image.open(os.path.join(self.runes_dir, fname)).convert("L").resize((32, 32), Image.Resampling.LANCZOS)
-                    loaded[rname] = np.asarray(im, dtype=np.float32)
-                except Exception:
-                    pass
-        return loaded
+        if hasattr(self, "rune_scanner"):
+            self.rune_templates = self.rune_scanner.reload_templates()
+            return self.rune_templates
+        return RuneScanner(self.runes_dir, builtin_b64=BUILTIN_RUNE_B64).templates
 
     def _asset_path(self, rel_path: str) -> str:
         base = getattr(sys, "_MEIPASS", self.app_dir)
@@ -555,6 +548,49 @@ class PoE2HelperApp:
         self._add_slider(c2, "Powiększenie (Zoom)", self.var_zoom, 1.0, 3.0, 0.1, compact=True, fmt=lambda v: f"{v:.1f}x")
         self._add_slider(c3, "Limit FPS", self.var_fps, 5, 30, 1, compact=True, fmt=lambda v: f"{int(v)} FPS")
 
+        # Karta: Myszka PoE 2 (Scroll -> Klik / Trzymanie MMB -> Auto-klik)
+        f_mouse = self._make_card(self.tab_frenzy, "🖱️ Myszka PoE 2 (aktywna tylko w oknie gry)")
+        f_mouse.pack(fill="x", pady=(4, 4))
+        mrow = ctk.CTkFrame(f_mouse, fg_color="transparent")
+        mrow.pack(fill="x", padx=14, pady=(0, 10))
+
+        self.var_mouse_wheel = tk.BooleanVar(value=bool(self.cfg.get("mouse_wheel_click", False)))
+        self.var_mouse_hold = tk.BooleanVar(value=bool(self.cfg.get("mouse_hold_mmb", False)))
+        self.var_mouse_btn = tk.StringVar(value=str(self.cfg.get("mouse_btn_mode", "left")))
+
+        ctk.CTkCheckBox(
+            mrow, text="Rolka góra/dół -> Klik (1:1)", variable=self.var_mouse_wheel,
+            fg_color="#2ecc71", border_color="#8a6d3b", font=("Segoe UI", 11),
+            command=self._on_mouse_setting_changed,
+        ).pack(side="left", padx=(0, 14))
+        ctk.CTkCheckBox(
+            mrow, text="Trzymaj Scroll (MMB) -> Auto-klik", variable=self.var_mouse_hold,
+            fg_color="#2ecc71", border_color="#8a6d3b", font=("Segoe UI", 11),
+            command=self._on_mouse_setting_changed,
+        ).pack(side="left", padx=(0, 14))
+
+        ctk.CTkLabel(mrow, text="Przycisk:", font=("Segoe UI", 11), text_color="#c8cdd6").pack(side="left", padx=(4, 6))
+        ctk.CTkSegmentedButton(
+            mrow, values=["left", "right", "both"], variable=self.var_mouse_btn,
+            selected_color="#143d29", selected_hover_color="#1b5438",
+            unselected_color="#1b202c", font=("Segoe UI", 10, "bold"),
+            command=lambda _v: self._on_mouse_setting_changed(),
+        ).pack(side="left")
+
+    def _on_mouse_setting_changed(self) -> None:
+        self.cfg["mouse_wheel_click"] = bool(self.var_mouse_wheel.get())
+        self.cfg["mouse_hold_mmb"] = bool(self.var_mouse_hold.get())
+        self.cfg["mouse_btn_mode"] = str(self.var_mouse_btn.get())
+        self._save_config()
+        self._apply_mouse_settings()
+
+    def _apply_mouse_settings(self) -> None:
+        self.mouse_clicker.configure(
+            wheel_enabled=bool(self.cfg.get("mouse_wheel_click", False)),
+            hold_mmb_enabled=bool(self.cfg.get("mouse_hold_mmb", False)),
+            button_mode=str(self.cfg.get("mouse_btn_mode", "left")),
+        )
+
     # ==================== ZAKŁADKA 2: EKSPEDYCJA & TRADE ====================
     def _build_expedition_tab(self) -> None:
         mid = ctk.CTkFrame(self.tab_exp, fg_color="transparent")
@@ -697,17 +733,13 @@ class PoE2HelperApp:
 
     # ==================== ZAKŁADKA FILTRY POE 2 ====================
     def _filters_source_dir(self) -> str:
-        base = getattr(sys, "_MEIPASS", self.app_dir)
-        p = os.path.join(base, "filters")
-        if os.path.isdir(p):
-            return p
-        return os.path.join(self.app_dir, "filters")
+        return self.filters_mgr.source_dir()
 
     def _poe2_filters_dir(self) -> str:
         custom = self.cfg.get("poe2_filters_dir")
         if custom and isinstance(custom, str):
             return custom
-        return os.path.join(os.path.expanduser("~"), "Documents", "My Games", "Path of Exile 2")
+        return FiltersManager.default_poe2_dir()
 
     def _build_filters_tab(self) -> None:
         f_dir = self._make_card(self.tab_filters, "📂 Folder filtrów Path of Exile 2")
@@ -731,11 +763,7 @@ class PoE2HelperApp:
 
         f_list = self._make_card(self.tab_filters, "🎛️ Dostępne filtry kasynowe (z dźwiękami)")
         f_list.pack(fill="x", pady=(0, 6))
-        cards = [
-            ("momomo_casino.filter", "🎰 Momomo Casino (Standard)", "Zrównoważony filtr do mapowania — podkreśla currency, dropy i uniki z efektami kasynowymi."),
-            ("uber_casino.filter", "💎 Uber Casino (Restrykcyjny)", "Mocniej ukrywa słabsze bazy pod szybki endgame, zostawia wartościowe dropy + jackpot audio."),
-        ]
-        for fname, title, desc in cards:
+        for fname, title, desc in AVAILABLE_FILTERS:
             box = ctk.CTkFrame(f_list, fg_color="#171b26", corner_radius=10, border_width=1, border_color="#2b3142")
             box.pack(fill="x", padx=14, pady=(0, 10))
             left = ctk.CTkFrame(box, fg_color="transparent")
@@ -773,23 +801,10 @@ class PoE2HelperApp:
             pass
 
     def _install_filter_pack(self, filter_name: str) -> None:
-        import shutil
-        src_dir = self._filters_source_dir()
-        dst_dir = self._poe2_filters_dir()
-        src_filter = os.path.join(src_dir, filter_name)
-        if not os.path.exists(src_filter):
-            self.lbl_filter_status.configure(text=f"Błąd: brak pliku {filter_name} w paczce.", text_color="#e74c3c")
-            return
-        os.makedirs(dst_dir, exist_ok=True)
-        shutil.copy2(src_filter, os.path.join(dst_dir, filter_name))
-        mp3_count = 0
-        for f in os.listdir(src_dir):
-            if f.lower().endswith(".mp3"):
-                shutil.copy2(os.path.join(src_dir, f), os.path.join(dst_dir, f))
-                mp3_count += 1
-        msg = f"Zainstalowano {filter_name} + {mp3_count} dźwięków w folderze PoE 2!"
-        self.lbl_filter_status.configure(text=msg, text_color="#2ecc71")
-        self._log(f"[Filtry] {msg}")
+        ok, msg = self.filters_mgr.install_pack(filter_name, self._poe2_filters_dir())
+        self.lbl_filter_status.configure(text=msg, text_color="#2ecc71" if ok else "#e74c3c")
+        if ok:
+            self._log(f"[Filtry] {msg}")
 
     def _add_slider(self, parent, label_text: str, var, frm: float, to: float, res: float, compact: bool = False, fmt=None) -> None:
         fr = ctk.CTkFrame(parent, fg_color="transparent")
@@ -1115,8 +1130,7 @@ class PoE2HelperApp:
 
     @staticmethod
     def _parse_ver(v: str) -> tuple[int, ...]:
-        nums = [int(x) for x in re.findall(r"\d+", v)]
-        return tuple(nums) if nums else (0,)
+        return updater.parse_ver(v)
 
     def _check_update_async(self) -> None:
         repo = self.cfg.get("github_repo", "").strip()
@@ -1129,27 +1143,10 @@ class PoE2HelperApp:
 
         def worker():
             try:
-                api_url = f"https://api.github.com/repos/{repo}/releases/latest"
-                req = urllib.request.Request(api_url, headers={"User-Agent": "PoE2-Helper-Updater"})
-                with urllib.request.urlopen(req, timeout=10) as resp:
-                    rel = json.loads(resp.read().decode("utf-8"))
-                tag = str(rel.get("tag_name", "")).strip()
-                if not tag:
-                    raise RuntimeError("Brak wydań (Releases) w repozytorium.")
-
-                if self._parse_ver(tag) <= self._parse_ver(APP_VERSION):
+                tag, dl_url = updater.fetch_latest_release(repo, APP_VERSION)
+                if not tag or not dl_url:
                     self.root.after(0, lambda: messagebox.showinfo("Aktualizacja", f"Masz już najnowszą wersję (v{APP_VERSION})."))
                     return
-
-                dl_url = None
-                for asset in rel.get("assets", []):
-                    if str(asset.get("name", "")).lower().endswith(".zip"):
-                        dl_url = asset.get("browser_download_url")
-                        break
-                if not dl_url:
-                    dl_url = rel.get("zipball_url")
-                if not dl_url:
-                    raise RuntimeError("Wydanie nie zawiera pliku ZIP.")
 
                 def ask_and_install():
                     if messagebox.askyesno("Dostępna aktualizacja", f"Dostępna nowa wersja {tag} (obecna: v{APP_VERSION}).\nPobrać i zaktualizować teraz?"):
@@ -1164,39 +1161,7 @@ class PoE2HelperApp:
     def _download_and_apply_update(self, dl_url: str, tag: str) -> None:
         try:
             self.root.after(0, lambda: self._log(f"[Updater] Pobieranie {tag}..."))
-            upd_dir = os.path.join(self.app_dir, "_update_tmp")
-            if os.path.isdir(upd_dir):
-                shutil.rmtree(upd_dir, ignore_errors=True)
-            os.makedirs(upd_dir, exist_ok=True)
-            zip_path = os.path.join(upd_dir, "update.zip")
-
-            req = urllib.request.Request(dl_url, headers={"User-Agent": "PoE2-Helper-Updater"})
-            with urllib.request.urlopen(req, timeout=60) as resp, open(zip_path, "wb") as out:
-                shutil.copyfileobj(resp, out)
-
-            ext_dir = os.path.join(upd_dir, "ext")
-            with zipfile.ZipFile(zip_path, "r") as zf:
-                zf.extractall(ext_dir)
-
-            # Jeśli ZIP z GitHuba ma jeden folder nadrzędny, wchodzimy do środka
-            entries = os.listdir(ext_dir)
-            src_dir = ext_dir
-            if len(entries) == 1 and os.path.isdir(os.path.join(ext_dir, entries[0])):
-                src_dir = os.path.join(ext_dir, entries[0])
-
-            bat_path = os.path.join(self.app_dir, "_apply_update.bat")
-            launch_cmd = f'start "" "{sys.executable}"' if getattr(sys, "frozen", False) else f'start "" "{sys.executable}" "{os.path.abspath(__file__)}"'
-            bat = f"""@echo off
-timeout /t 2 /nobreak >nul
-robocopy "{src_dir}" "{self.app_dir}" /E /IS /IT /R:1 /W:1 /MT:4 /XF config.json overlay.log _apply_update.bat /XD runes trade_session scan_logs _update_tmp >nul
-rmdir /s /q "{upd_dir}"
-{launch_cmd}
-del "%~f0"
-"""
-            with open(bat_path, "w", encoding="utf-8") as bf:
-                bf.write(bat)
-
-            subprocess.Popen(["cmd", "/c", bat_path], creationflags=subprocess.CREATE_NO_WINDOW)
+            updater.download_and_prepare_update(self.app_dir, dl_url, __file__)
             self.root.after(200, self._quit)
         except Exception as e:
             self.root.after(0, lambda err=str(e): messagebox.showerror("Błąd aktualizacji", f"Nie udało się pobrać/zainstalować:\n{err}"))
@@ -1384,164 +1349,16 @@ del "%~f0"
                 self.ocr_engine = RapidOCR()
             return self.ocr_engine
 
-    def _slot_has_rune(self, mid: np.ndarray, gx: np.ndarray, sx: int, ex: int, bg_lum: float) -> tuple[bool, float]:
-        patch = mid[:, sx + 2:ex - 2]
-        if patch.size == 0 or patch.mean() <= bg_lum * 0.55:
-            return False, 0.0
-        cw = max(4, patch.shape[1] // 4)
-        core = patch[:, cw:patch.shape[1] - cw] if patch.shape[1] > 2 * cw else patch
-        if core.size == 0:
-            return False, 0.0
-        ink_ratio = float((core < bg_lum - 30).mean())
-        if ink_ratio >= 0.78:
-            return False, ink_ratio
-        # Obsługa zarówno ciemnych run, jak i jasnosrebrnych/gęstych poprzez krawędzie i kontrast
-        gx_patch = gx[:, sx + 2:ex - 2]
-        gx_core = gx_patch[:, cw:gx_patch.shape[1] - cw] if gx_patch.shape[1] > 2 * cw else gx_patch
-        edge_energy = float(gx_core.mean()) if gx_core.size > 0 else 0.0
-        diff_ratio = float((np.abs(core - bg_lum) > 22).mean())
-        has_glyph = (
-            ink_ratio > 0.13
-            or (ink_ratio > 0.06 and float(core.std()) > 16.0)
-            or (edge_energy > 15.0 and diff_ratio > 0.12)
-        )
-        return has_glyph, ink_ratio
-
-    def _scan_band_for_runes(
-        self,
-        grab: Image.Image,
-        arr: np.ndarray,
-        ry1: int,
-        ry2: int,
-        tx1: int,
-        fixed_grid: tuple[int, int, int] | None = None,
-    ) -> list[dict]:
-        import cv2
-        row_h = max(24, ry2 - ry1)
-        band = arr[ry1:ry2, :max(10, tx1 - 8), :]
-        if band.size == 0:
-            return []
-        pad_y = max(2, row_h // 7)
-        gray = cv2.cvtColor(band, cv2.COLOR_RGB2GRAY).astype(np.float32)
-        mid = gray[pad_y:max(pad_y + 4, row_h - pad_y), :]
-        col_mean = mid.mean(axis=0)
-        gx = np.abs(cv2.Sobel(mid, cv2.CV_32F, 1, 0, ksize=3))
-        edge_col = gx.mean(axis=0)
-
-        # Wykrywamy początek jasnego pergaminu (pomijamy ciemną okładkę książki z lewej)
-        bg_lum = float(np.percentile(col_mean, 85))
-        parchment_xs = np.where(col_mean > bg_lum * 0.72)[0]
-        if len(parchment_xs) == 0:
-            return []
-        x0_min = int(parchment_xs[0])
-        ink_col = (mid < bg_lum - 28).mean(axis=0)
-
-        # Mierzymy rzeczywistą wysokość i środek paska pergaminu po prawej stronie wiersza
-        right_cols = np.where(col_mean > bg_lum * 0.90)[0]
-        strip_h = row_h * 0.85
-        strip_cy = (ry1 + ry2) / 2.0
-        if len(right_cols) > 5:
-            empty_prof = gray[:, right_cols[-min(20, len(right_cols)):]].mean(axis=1)
-            bright_rows = np.where(empty_prof > bg_lum * 0.78)[0]
-            if len(bright_rows) >= 16:
-                strip_h = float(bright_rows[-1] - bright_rows[0] + 1)
-                strip_cy = ry1 + float(bright_rows[0] + bright_rows[-1]) / 2.0
-
-        def _count_slots(x0_c: int, tw_c: int, step_c: int) -> int:
-            cnt = 0
-            for k in range(10):
-                sx = x0_c + k * step_c
-                ex = sx + tw_c
-                if ex >= len(col_mean):
-                    break
-                ok, _ = self._slot_has_rune(mid, gx, sx, ex, bg_lum)
-                if not ok:
-                    break
-                cnt += 1
-            return cnt
-
-        if fixed_grid is not None:
-            x0, tw, step = fixed_grid
-            n_slots = _count_slots(x0, tw, step)
-            if n_slots < 1:
-                return []
-        else:
-            win_w = arr.shape[1]
-            w_min = max(18, int(strip_h * 0.88), int(win_w * 0.052))
-            w_max = min(max(w_min + 2, int(strip_h * 0.98)), max(w_min + 2, int(win_w * 0.058)))
-            s_min = max(22, int(win_w * 0.068))
-            s_max = max(s_min + 2, int(win_w * 0.075))
-            x0_hi = min(len(col_mean) - w_min, x0_min + max(6, int(strip_h * 0.38)))
-            best_score = -1e9
-            best_params = None
-
-            # Szukamy równomiernej siatki (x0, szerokość kafelka, krok) zamiast łączenia pojedynczych pików Sobela
-            for x0_c in range(max(0, x0_min - 1), max(x0_min, x0_hi)):
-                for tw_c in range(w_min, w_max + 1):
-                    g_min = max(7, int(round(tw_c * 0.25)), s_min - tw_c)
-                    g_max = min(max(g_min + 1, int(round(tw_c * 0.35))), s_max - tw_c)
-                    if g_max < g_min:
-                        continue
-                    for gap in range(g_min, g_max + 1):
-                        step_c = tw_c + gap
-                        slot_scores = []
-                        for k in range(10):
-                            sx = x0_c + k * step_c
-                            ex = sx + tw_c
-                            if ex >= len(col_mean):
-                                break
-                            ok, ink_ratio = self._slot_has_rune(mid, gx, sx, ex, bg_lum)
-                            if not ok:
-                                if ink_ratio >= 0.78:
-                                    slot_scores = []
-                                elif slot_scores:
-                                    emp_ink = float(ink_col[sx:min(len(col_mean), ex)].mean())
-                                    slot_scores[-1] += (1.0 - emp_ink * 4.0) * 15.0
-                                break
-                            b_left = float(edge_col[max(0, sx - 1):min(len(edge_col), sx + 2)].max())
-                            b_right = float(edge_col[max(0, ex - 1):min(len(edge_col), ex + 2)].max())
-                            s = (b_left + b_right) * 0.5
-                            gx1 = ex + 1
-                            gx2 = min(len(col_mean), sx + step_c - 1)
-                            if gx2 > gx1:
-                                g_ink = float(ink_col[gx1:gx2].mean())
-                                g_ink_max = float(ink_col[gx1:gx2].max())
-                                g_lum = float(col_mean[gx1:gx2].mean()) / max(1.0, bg_lum)
-                                s += g_lum * 30.0 - g_ink * 120.0 - g_ink_max * 50.0
-                            slot_scores.append(s)
-                        if len(slot_scores) >= 2:
-                            mean_score = float(np.mean(slot_scores)) - abs(tw_c - strip_h * 0.91) * 0.6
-                            if mean_score > best_score:
-                                best_score = mean_score
-                                best_params = (x0_c, tw_c, step_c, len(slot_scores))
-
-            if not best_params:
-                return []
-            x0, tw, step, n_slots = best_params
-
-        if n_slots > 10 or x0 > arr.shape[1] * 0.18:
-            return []
-
-        # Przycinamy wysokość kafelka do kwadratu tw x tw wyśrodkowanego na pasku pergaminu
-        tile_y1 = max(0, int(round(strip_cy - tw / 2.0)))
-        tile_y2 = min(arr.shape[0], tile_y1 + tw)
-
-        tiles = []
-        for k in range(n_slots):
-            a = x0 + k * step
-            b = a + tw
-            crop_raw = grab.crop((a, tile_y1, b, tile_y2))
-            tile_img = crop_raw.convert("L").resize((32, 32), Image.Resampling.LANCZOS)
-            name, score, cand = self._match_rune_tile(np.asarray(tile_img, dtype=np.float32))
-            tiles.append({
-                "rect": (a, tile_y1, b, tile_y2),
-                "name": name,
-                "score": score,
-                "cand": cand,
-                "crop": crop_raw,
-                "grid": (x0, tw, step),
-            })
-        return tiles
+    def _get_scanner(self) -> RuneScanner:
+        if not hasattr(self, "rune_scanner"):
+            self.rune_scanner = RuneScanner(
+                getattr(self, "runes_dir", os.path.join(get_app_dir(), "runes")),
+                threshold=float(self.cfg.get("rune_threshold", 0.62)),
+            )
+        self.rune_scanner.threshold = float(self.cfg.get("rune_threshold", 0.62))
+        if hasattr(self, "rune_templates") and self.rune_templates is not None:
+            self.rune_scanner.templates = self.rune_templates
+        return self.rune_scanner
 
     def _detect_rune_tiles_in_row(
         self,
@@ -1549,74 +1366,13 @@ del "%~f0"
         text_rect: tuple[int, int, int, int],
         fixed_grid: tuple[int, int, int] | None = None,
     ) -> list[dict]:
-        tx1, ty1, tx2, ty2 = text_rect
-        if tx1 <= int(grab.width * 0.40):
-            return []
-        arr = np.asarray(grab)
-        yc = (ty1 + ty2) // 2
-        row_h = max(24, int((ty2 - ty1) * 1.55))
-        ry1 = max(0, yc - row_h // 2)
-        ry2 = min(arr.shape[0], yc + row_h // 2)
-        tiles = self._scan_band_for_runes(grab, arr, ry1, ry2, tx1, fixed_grid=fixed_grid)
-        # Jeśli wiersz jest 2-linijkowy (np. Blazing Flux, 3x Orb of Annulment), szukamy run wyżej nad tekstem na całej szerokości paska
-        if not tiles and ty1 > int(row_h * 1.7):
-            ry1_up = max(0, ty1 - int(row_h * 1.10))
-            ry2_up = max(ry1_up + 12, ty1)
-            tiles = self._scan_band_for_runes(grab, arr, ry1_up, ry2_up, max(tx1, tx2), fixed_grid=fixed_grid)
-        return tiles
+        return self._get_scanner().detect_tiles_in_row(grab, text_rect, fixed_grid=fixed_grid)
 
     def _detect_rune_rows_with_consensus(self, grab: Image.Image, rects: list[tuple[int, int, int, int]]) -> list[list[dict]]:
-        rows_tiles = [self._detect_rune_tiles_in_row(grab, r) for r in rects]
-        grids = [t[0]["grid"] for t in rows_tiles if t and len(t) >= 3 and "grid" in t[0]]
-        if not grids:
-            grids = [t[0]["grid"] for t in rows_tiles if t and "grid" in t[0]]
-        if not grids:
-            return rows_tiles
-        med_x0 = int(round(float(np.median([g[0] for g in grids]))))
-        med_tw = int(round(float(np.median([g[1] for g in grids]))))
-        med_step = int(round(float(np.median([g[2] for g in grids]))))
-        med_grid = (med_x0, med_tw, med_step)
-        refined = []
-        for r, tiles in zip(rects, rows_tiles):
-            if tiles and "grid" in tiles[0]:
-                gx0, gtw, gstep = tiles[0]["grid"]
-                if abs(gx0 - med_x0) > 2 or abs(gtw - med_tw) > 2 or abs(gstep - med_step) > 2:
-                    new_tiles = self._detect_rune_tiles_in_row(grab, r, fixed_grid=med_grid)
-                    refined.append(new_tiles if new_tiles else tiles)
-                    continue
-            refined.append(tiles)
-        return refined
+        return self._get_scanner().detect_rows_with_consensus(grab, rects)
 
     def _match_rune_tile(self, tile_arr: np.ndarray) -> tuple[str | None, float, str | None]:
-        import cv2
-        t_norm = tile_arr - tile_arr.mean()
-        t_denom = float(np.sqrt(np.sum(t_norm ** 2)))
-        if t_denom < 1e-6:
-            return None, 0.0, None
-
-        t_pad = np.pad(tile_arr.astype(np.float32), 2, mode="edge")
-        best_name = None
-        best_score = -1.0
-        for rname, r_arr in self.rune_templates.items():
-            r_norm = r_arr - r_arr.mean()
-            r_denom = float(np.sqrt(np.sum(r_norm ** 2))) * t_denom
-            if r_denom < 1e-6:
-                continue
-            score = float(np.sum(t_norm * r_norm) / r_denom)
-            # Tolerancja na przesunięcie ±2 px przy ręcznym wycinaniu wzorca runy
-            if r_arr.shape == (32, 32):
-                tmpl = r_arr[2:30, 2:30].astype(np.float32)
-                if tmpl.std() > 1e-4:
-                    res = cv2.matchTemplate(t_pad, tmpl, cv2.TM_CCOEFF_NORMED)
-                    score = max(score, float(res.max()))
-            if score > best_score:
-                best_score = score
-                best_name = rname
-
-        thresh = float(self.cfg.get("rune_threshold", 0.62))
-        if best_name is not None and best_score >= thresh:
-            return best_name, best_score, best_name
-        return None, best_score, best_name
+        return self._get_scanner().match_tile(tile_arr)
 
     def _trigger_exp_scan(self) -> None:
         if self.scanning_exp:
@@ -1907,6 +1663,8 @@ del "%~f0"
     def _quit(self) -> None:
         self.running = False
         self.hotkeys_active = False
+        if hasattr(self, "mouse_clicker"):
+            self.mouse_clicker.stop()
         self._save_config()
         if self.trade_proc and self.trade_proc.poll() is None:
             try:
