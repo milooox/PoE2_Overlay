@@ -55,8 +55,10 @@ _HIGH_VALUE_PATTERNS = (
 
 
 def normalize_mod_template(line: str) -> tuple[str, list[float]]:
-    """Zamienia liczby w opisie moda na '#' i zwraca (szablon_lowercase, lista_liczb)."""
-    clean = re.sub(r"\s*\((?:implicit|rune|enchant|fractured|desecrated)\)\s*$", "", line.strip(), flags=re.IGNORECASE)
+    """Zamienia liczby w opisie moda na '#' (usuwając zakresy typu (35-39) z Alt+Ctrl+C) i zwraca (szablon_lowercase, lista_liczb)."""
+    clean = re.sub(r"\s*\((?:implicit|rune|enchant|fractured|desecrated|augmented|unmet)\)\s*$", "", line.strip(), flags=re.IGNORECASE)
+    # Usuń zakresy rolli z zaawansowanego opisu PoE 2, np. "39(35-39)%" -> "39%"
+    clean = re.sub(r"\(\s*[+-]?\d+(?:\.\d+)?\s*-\s*[+-]?\d+(?:\.\d+)?\s*\)", "", clean)
     nums: list[float] = []
 
     def _repl(m: re.Match) -> str:
@@ -145,6 +147,8 @@ def parse_poe2_clipboard(text: str) -> ParsedItem | None:
             continue
 
         for ln in lines:
+            if ln.startswith("{") and ln.endswith("}"):
+                continue
             if ln.startswith("Place into ") or ln.startswith("Right click "):
                 continue
             low = ln.lower()
@@ -157,11 +161,18 @@ def parse_poe2_clipboard(text: str) -> ParsedItem | None:
                 sec_kind = "enchant"
             tmpl, vals = normalize_mod_template(ln)
             sel = is_high_value_mod(ln) and sec_kind == "explicit"
-            min_v = round(vals[0] * 0.85, 1) if vals else None
-            if min_v is not None and min_v == int(min_v):
-                min_v = float(int(min_v))
+            if vals:
+                v0 = vals[0]
+                if "level of" in low or (v0 <= 5 and v0 == int(v0)):
+                    min_v = float(int(v0))
+                else:
+                    min_v = round(v0 * 0.85, 1)
+                    if min_v == int(min_v):
+                        min_v = float(int(min_v))
+            else:
+                min_v = None
             item.mods.append(ParsedMod(
-                raw=ln,
+                raw=re.sub(r"\(\s*[+-]?\d+(?:\.\d+)?\s*-\s*[+-]?\d+(?:\.\d+)?\s*\)", "", ln),
                 section=sec_kind,
                 template=tmpl,
                 values=vals,
@@ -205,12 +216,37 @@ class StatDatabase:
     def match_mod(self, mod: ParsedMod) -> str | None:
         t1 = mod.template
         t2 = t1.replace("+#", "#")
-        for t in (t1, t2):
+        t3 = re.sub(r"^#", "+#", t1) if t1.startswith("#") else t1
+        for t in (t1, t2, t3):
             sid = self._by_sec.get((mod.section, t)) or self._any.get(t)
             if sid:
                 mod.stat_id = sid
                 return sid
         return None
+
+
+_ITEM_CLASS_TO_TRADE_CAT = {
+    "amulets": "accessory.amulet",
+    "rings": "accessory.ring",
+    "belts": "accessory.belt",
+    "boots": "armour.boots",
+    "gloves": "armour.gloves",
+    "helmets": "armour.helmet",
+    "body armours": "armour.chest",
+    "shields": "armour.shield",
+    "focus": "armour.focus",
+    "quivers": "armour.quiver",
+    "bows": "weapon.bow",
+    "crossbows": "weapon.crossbow",
+    "quarterstaves": "weapon.warstaff",
+    "staves": "weapon.staff",
+    "wands": "weapon.wand",
+    "sceptres": "weapon.sceptre",
+    "one hand maces": "weapon.onemace",
+    "two hand maces": "weapon.twomace",
+    "spears": "weapon.spear",
+    "jewels": "jewel",
+}
 
 
 def build_trade_query(item: ParsedItem, stat_filters: list[tuple[str, float | None]]) -> dict:
@@ -220,6 +256,7 @@ def build_trade_query(item: ParsedItem, stat_filters: list[tuple[str, float | No
         "stats": [{"type": "and", "filters": []}],
     }
     rl = item.rarity.lower()
+    cat_opt = _ITEM_CLASS_TO_TRADE_CAT.get(item.item_class.lower().strip())
     if rl == "unique" and item.name:
         q["name"] = item.name
         if item.base_type and item.base_type != item.name:
@@ -230,6 +267,8 @@ def build_trade_query(item: ParsedItem, stat_filters: list[tuple[str, float | No
             q["filters"] = {"misc_filters": {"filters": {"gem_level": {"min": item.gem_level}}}}
     elif rl in ("currency", "normal") and not stat_filters:
         q["term"] = item.base_type or item.name
+    elif cat_opt:
+        q["filters"] = {"type_filters": {"filters": {"category": {"option": cat_opt}}}}
 
     for sid, min_v in stat_filters:
         if not sid:

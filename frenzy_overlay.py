@@ -2118,10 +2118,18 @@ class PoE2HelperApp:
                         self.stat_db.load_from_trade_json(sdata)
 
                 filters: list[tuple[str, float | None]] = []
+                unmatched: list[str] = []
                 for mod, mv in selected_mods:
                     sid = mod.stat_id or self.stat_db.match_mod(mod)
                     if sid:
                         filters.append((sid, mv))
+                    else:
+                        unmatched.append(mod.template)
+
+                if selected_mods and not filters:
+                    self._log(f"[PriceCheck] Brak dopasowań stat_id dla: {unmatched}")
+                    self.root.after(0, lambda: callback("Nie udało się dopasować wybranych perków do PoE Trade.", "", False))
+                    return
 
                 payload = build_trade_query(item, filters)
                 req = urllib.request.Request(

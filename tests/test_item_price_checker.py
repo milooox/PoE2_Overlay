@@ -104,6 +104,30 @@ class TestItemPriceChecker(unittest.TestCase):
         self.assertEqual(gq["query"]["type"], "Spark")
         self.assertEqual(gq["query"]["filters"]["misc_filters"]["filters"]["gem_level"]["min"], 19)
 
+    def test_advanced_alt_clipboard_strips_ranges_and_headers(self) -> None:
+        adv = """Item Class: Amulets
+Rarity: Rare
+Rage Rosary
+Gold Amulet
+--------
+Item Level: 79
+--------
+{ Suffix Modifier "of Variegation" (Tier: 3) — Elemental, Fire, Cold, Lightning, Resistance }
+39(35-39)% increased Critical Damage Bonus
++13(12-14)% to all Elemental Resistances
++2 to Level of all Melee Skills
+"""
+        item = parse_poe2_clipboard(adv)
+        assert item is not None
+        self.assertEqual(len(item.mods), 3)
+        self.assertEqual(item.mods[0].template, "#% increased critical damage bonus")
+        self.assertEqual(item.mods[0].values, [39.0])
+        self.assertEqual(item.mods[1].template, "#% to all elemental resistances")
+        self.assertEqual(item.mods[1].values, [13.0])
+        self.assertEqual(item.mods[2].min_val, 2.0)
+        q = build_trade_query(item, [("explicit.stat_1", 33.1)])
+        self.assertEqual(q["query"]["filters"]["type_filters"]["filters"]["category"]["option"], "accessory.amulet")
+
 
 if __name__ == "__main__":
     unittest.main()

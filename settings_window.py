@@ -323,6 +323,7 @@ class ItemPriceWindow(ctk.CTkToplevel):
         mods_frame = ctk.CTkScrollableFrame(self, height=200, fg_color=THEME["BG_CARD"], corner_radius=10, border_width=1, border_color=THEME["BORDER_SUBTLE"])
         mods_frame.pack(fill="both", expand=True, padx=14, pady=(0, 8))
 
+        self._search_after_id = None
         self._mod_controls: list[tuple[object, tk.BooleanVar, tk.StringVar]] = []
         if not item.mods:
             ctk.CTkLabel(mods_frame, text="Brak modyfikatorów (perków) na tym przedmiocie.", font=("Segoe UI", 11), text_color=THEME["TEXT_MUTED"]).pack(pady=16)
@@ -336,6 +337,7 @@ class ItemPriceWindow(ctk.CTkToplevel):
                     row, text=mod.raw, variable=v_chk, width=24,
                     fg_color=THEME["BTN_PRIMARY"], border_color=THEME["BORDER_SUBTLE"],
                     font=("Segoe UI", 10), text_color=THEME["TEXT_MAIN"],
+                    command=self._schedule_auto_search,
                 ).pack(side="left", fill="x", expand=True, padx=(8, 6), pady=5)
                 if mod.values:
                     ctk.CTkEntry(
@@ -367,6 +369,14 @@ class ItemPriceWindow(ctk.CTkToplevel):
 
         if not ninja_info:
             self.after(120, self._run_trade_search)
+
+    def _schedule_auto_search(self) -> None:
+        if self._search_after_id:
+            try:
+                self.after_cancel(self._search_after_id)
+            except Exception:
+                pass
+        self._search_after_id = self.after(280, self._run_trade_search)
 
     def _run_trade_search(self) -> None:
         selected: list[tuple[object, float | None]] = []

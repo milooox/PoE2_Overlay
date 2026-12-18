@@ -103,9 +103,24 @@ class MarketDatabase:
             return float(amount) / max(1.0, self.chaos_per_div)
         if cur in ("exalted", "ex", "exalted-orb"):
             return float(amount) / max(1.0, self.ex_per_div)
-        if cur in ("alch", "alchemy", "orb-of-alchemy"):
-            alch_div = self.items.get("orbofalchemy", ("", 0.005, ""))[1]
-            return float(amount) * alch_div
+        alias_map = {
+            "alch": "orbofalchemy",
+            "alchemy": "orbofalchemy",
+            "orb-of-alchemy": "orbofalchemy",
+            "transmute": "orboftransmutation",
+            "orb-of-transmutation": "orboftransmutation",
+            "aug": "orbofaugmentation",
+            "orb-of-augmentation": "orbofaugmentation",
+            "regal": "regalorb",
+            "regal-orb": "regalorb",
+            "vaal": "vaalorb",
+            "vaal-orb": "vaalorb",
+            "annul": "orbofannulment",
+            "orb-of-annulment": "orbofannulment",
+        }
+        nkey = alias_map.get(cur) or normalize_name(cur)
+        if nkey in self.items:
+            return float(amount) * self.items[nkey][1]
         return float(amount) / max(1.0, self.ex_per_div)
 
     def parse_and_price_line(self, raw_text: str) -> dict | None:
