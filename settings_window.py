@@ -360,15 +360,46 @@ class ItemPriceWindow(ctk.CTkToplevel):
             fg_color=THEME["BTN_PRIMARY"], hover_color=THEME["BTN_PRIMARY_HOVER"],
             font=("Segoe UI", 12, "bold"), command=self._run_trade_search,
         )
-        self.btn_search.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self.btn_search.pack(side="left", fill="x", expand=True, padx=(0, 6))
         ctk.CTkButton(
-            btns, text="Zamknij (Esc)", width=115, height=34, corner_radius=8,
+            btns, text="⬇ -10% progi", width=95, height=34, corner_radius=8,
+            fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
+            text_color=THEME["ACCENT_GOLD"], font=("Segoe UI", 11, "bold"), command=lambda: self._adjust_thresholds(0.90),
+        ).pack(side="left", padx=(0, 6))
+        ctk.CTkButton(
+            btns, text="↺", width=36, height=34, corner_radius=8,
+            fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
+            font=("Segoe UI", 12, "bold"), command=self._reset_thresholds,
+        ).pack(side="left", padx=(0, 6))
+        ctk.CTkButton(
+            btns, text="Zamknij", width=80, height=34, corner_radius=8,
             fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
             font=("Segoe UI", 11), command=self.destroy,
         ).pack(side="right")
 
         if not ninja_info:
             self.after(120, self._run_trade_search)
+
+    def _adjust_thresholds(self, factor: float) -> None:
+        for mod, _v_chk, v_min in self._mod_controls:
+            if not mod.values or "level of" in mod.raw.lower():
+                continue
+            raw_m = v_min.get().strip().replace(",", ".")
+            if not raw_m:
+                continue
+            try:
+                nv = round(float(raw_m) * factor, 1)
+                if nv == int(nv):
+                    nv = int(nv)
+                v_min.set(str(nv))
+            except ValueError:
+                pass
+        self._run_trade_search()
+
+    def _reset_thresholds(self) -> None:
+        for mod, _v_chk, v_min in self._mod_controls:
+            v_min.set("" if mod.min_val is None else str(mod.min_val))
+        self._run_trade_search()
 
     def _schedule_auto_search(self) -> None:
         if self._search_after_id:
