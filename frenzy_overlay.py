@@ -2104,23 +2104,24 @@ class PoE2HelperApp:
                 bbox = tuple(self.cfg.get("exp_bbox") or [])
                 if len(bbox) == 4 and bbox[2] - bbox[0] > 80 and bbox[3] - bbox[1] > 80:
                     x1, y1, x2, y2 = bbox
-                    hdr_bbox = (x1, y1, x2, y1 + max(48, int((y2 - y1) * 0.14)))
+                    hdr_bbox = (x1, y1, x2, y1 + max(60, int((y2 - y1) * 0.16)))
                     self.exp_auto_checking = True
 
                     def worker():
                         try:
                             im = ImageGrab.grab(bbox=hdr_bbox, all_screens=True).convert("L")
                             arr = np.asarray(im, dtype=np.float32)
-                            if arr.mean() < 75.0 or float((arr > 105.0).mean()) < 0.25:
+                            if arr.mean() < 68.0 or float((arr > 100.0).mean()) < 0.20:
                                 self.exp_auto_scanned_open = False
                                 return
                             if self.exp_auto_scanned_open:
                                 return
                             ocr = self._get_ocr()
                             res, _ = ocr(np.asarray(im.convert("RGB")))
-                            txt = " ".join(str(t) for _b, t, sc in (res or []) if sc >= 0.50).lower()
-                            if "runeshape" in txt or "combination" in txt:
+                            txt = " ".join(str(t) for _b, t, sc in (res or []) if sc >= 0.45).lower()
+                            if any(k in txt for k in ("runeshape", "rumeshape", "combination", "cowbination")):
                                 self.exp_auto_scanned_open = True
+                                self.root.after(0, lambda: self._log("[Ekspedycja] Auto-skan wykrył okno Runeshape Combinations."))
                                 self.root.after(0, self._trigger_exp_scan)
                         except Exception:
                             pass
