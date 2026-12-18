@@ -50,6 +50,16 @@ Stack Size: 3/10"""
         empty = Image.new("RGB", (300, 300), (15, 18, 24))
         self.assertEqual(detect_occupied_points(empty, (100, 100, 400, 400)), [])
 
+    def test_detect_occupied_points_finds_dim_stack_digits(self) -> None:
+        from PIL import ImageDraw
+        img = Image.new("RGB", (500, 500), (10, 10, 12))
+        d = ImageDraw.Draw(img)
+        # Symulacja przygaszonej białej/szarej cyfry stacka (V=65, S=0) w lewym górnym rogu slotu
+        d.rectangle([100, 100, 104, 114], fill=(65, 65, 65))
+        d.rectangle([220, 260, 228, 274], fill=(75, 75, 75))
+        pts = detect_occupied_points(img, (0, 0, 500, 500))
+        self.assertEqual(len(pts), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
