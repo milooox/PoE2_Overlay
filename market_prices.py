@@ -1,5 +1,7 @@
 import json
+import os
 import re
+import time
 import urllib.request
 
 LEAGUE = "Conquerors+of+Wraeclast"
@@ -85,6 +87,37 @@ class MarketDatabase:
         self.items = new_items
         self.last_error = None
         return len(self.items)
+
+    def save_cache(self, path: str) -> None:
+        try:
+            payload = {
+                "ts": time.time(),
+                "ex_per_div": self.ex_per_div,
+                "chaos_per_div": self.chaos_per_div,
+                "items": {k: list(v) for k, v in self.items.items()},
+            }
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(payload, f)
+        except Exception:
+            pass
+
+    def load_cache(self, path: str, max_age_sec: float = 900.0) -> tuple[bool, int]:
+        """Wczytuje cache poe.ninja z dysku. Zwraca (czy_świeży, liczba_itemów)."""
+        if not os.path.isfile(path):
+            return False, 0
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            items_raw = data.get("items") or {}
+            if not items_raw:
+                return False, 0
+            self.ex_per_div = float(data.get("ex_per_div", self.ex_per_div))
+            self.chaos_per_div = float(data.get("chaos_per_div", self.chaos_per_div))
+            self.items = {k: (str(v[0]), float(v[1]), str(v[2])) for k, v in items_raw.items() if len(v) == 3}
+            age = time.time() - float(data.get("ts", 0))
+            return age <= max_age_sec, len(self.items)
+        except Exception:
+            return False, 0
 
     def format_price(self, div_val: float) -> str:
         if div_val >= 0.5:

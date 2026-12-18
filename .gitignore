@@ -9,6 +9,7 @@ dist/
 
 # User runtime data & logs
 config.json
+*_cache.json
 custom_frenzy.png
 overlay.log
 *.log

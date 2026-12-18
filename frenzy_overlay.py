@@ -210,7 +210,11 @@ class PoE2HelperApp:
         self.exp_watch_id = None
         self.trade_port = 18765
         self.trade_proc = None
-        self.trade_cache: dict[str, tuple[float, float, str]] = {}  # norm -> (ts, div_val, price_str)
+        self.market_cache_path = os.path.join(self.app_dir, "market_cache.json")
+        self.trade_cache_path = os.path.join(self.app_dir, "trade_cache.json")
+        self.stash_cache_path = os.path.join(self.app_dir, "stash_cache.json")
+        self.trade_cache: dict[str, tuple[float, float, str]] = self._load_trade_cache()
+        self.last_stash_scan: tuple[str, list[str]] | None = self._load_stash_cache()
 
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("dark-blue")
@@ -233,9 +237,8 @@ class PoE2HelperApp:
         self.root.after(3500, self._poll_quest_ocr)
 
         self._log(f"Start: ekran {self.sw}x{self.sh}, wzorce run={len(self.rune_templates)}")
-        self._refresh_market_async()
-        # Auto-odświeżanie poe.ninja co 15 minut (900000 ms)
-        self.root.after(900000, self._auto_refresh_market_loop)
+        # Wczytaj cache poe.ninja lub odśwież co 15 minut (900000 ms)
+        self._auto_refresh_market_loop()
         self.root.after(70, self._poll_hotkeys)
         self.root.after(1200, self._maybe_autostart_trade_bridge)
         self.root.after(2000, lambda: self._check_update_async(silent=True))
@@ -1643,6 +1646,7 @@ class PoE2HelperApp:
             div_val = self.market.trade_price_to_div(float(p["amount"]), str(p["currency"]))
             pstr = self.market.format_price(div_val)
             self.trade_cache[nkey] = (now, div_val, pstr)
+            self._save_trade_cache()
             if diag_out is not None:
                 diag_out.append(f"Trade OK '{item_name}': {p['amount']} {p['currency']} -> {pstr} (total={data.get('total', 0)})")
             return div_val, pstr
@@ -1732,29 +1736,82 @@ class PoE2HelperApp:
             self.lbl_rune_cnt.configure(text=f"Wzorce run: {len(self.rune_templates)}")
         self._log(f"Dodano symbol runy '{clean_name}'.")
 
+    def _load_trade_cache(self) -> dict[str, tuple[float, float, str]]:
+        if not os.path.isfile(self.trade_cache_path):
+            return {}
+        try:
+            with open(self.trade_cache_path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            now = time.time()
+            return {
+                k: (float(v[0]), float(v[1]), str(v[2]))
+                for k, v in raw.items()
+                if isinstance(v, list) and len(v) == 3 and now - float(v[0]) < 1800
+            }
+        except Exception:
+            return {}
+
+    def _save_trade_cache(self) -> None:
+        try:
+            now = time.time()
+            clean = {k: list(v) for k, v in self.trade_cache.items() if now - v[0] < 1800}
+            with open(self.trade_cache_path, "w", encoding="utf-8") as f:
+                json.dump(clean, f)
+        except Exception:
+            pass
+
+    def _load_stash_cache(self) -> tuple[str, list[str]] | None:
+        if not os.path.isfile(self.stash_cache_path):
+            return None
+        try:
+            with open(self.stash_cache_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return str(data.get("summary", "")), list(data.get("lines", []))
+        except Exception:
+            return None
+
+    def _save_stash_cache(self, summary: str, lines: list[str]) -> None:
+        self.last_stash_scan = (summary, lines)
+        try:
+            with open(self.stash_cache_path, "w", encoding="utf-8") as f:
+                json.dump({"ts": time.time(), "summary": summary, "lines": lines}, f, ensure_ascii=False)
+        except Exception:
+            pass
+
     def _auto_refresh_market_loop(self) -> None:
-        self._refresh_market_async()
+        fresh, cnt = self.market.load_cache(self.market_cache_path, max_age_sec=900.0)
+        if fresh and cnt > 0:
+            self._update_market_labels(f"poe.ninja (cache): {cnt} itemów")
+        else:
+            self._refresh_market_async()
         self.root.after(900000, self._auto_refresh_market_loop)
+
+    def _update_market_labels(self, msg: str) -> None:
+        if hasattr(self, "lbl_market"):
+            self.lbl_market.configure(text=msg)
+        if hasattr(self, "lbl_mkt_chaos"):
+            self.lbl_mkt_chaos.configure(text=f"{self.market.chaos_per_div:.1f} ch")
+            self.lbl_mkt_exalted.configure(text=f"{self.market.ex_per_div:.0f} ex")
+            ex_per_c = self.market.ex_per_div / max(1.0, self.market.chaos_per_div)
+            self.lbl_mkt_divine.configure(text=f"{ex_per_c:.1f} ex")
+        if hasattr(self, "lbl_hdr_status"):
+            self.lbl_hdr_status.configure(text_color=THEME["TIER_A"])
 
     def _refresh_market_async(self) -> None:
         self.lbl_market.configure(text="Pobieranie cen z poe.ninja...")
         def worker():
             try:
                 count = self.market.refresh()
+                self.market.save_cache(self.market_cache_path)
                 msg = f"poe.ninja: {count} itemów załadowanych"
-                def _upd():
-                    self.lbl_market.configure(text=msg)
-                    if hasattr(self, "lbl_mkt_chaos"):
-                        self.lbl_mkt_chaos.configure(text=f"{self.market.chaos_per_div:.1f} ch")
-                        self.lbl_mkt_exalted.configure(text=f"{self.market.ex_per_div:.0f} ex")
-                        ex_per_c = self.market.ex_per_div / max(1.0, self.market.chaos_per_div)
-                        self.lbl_mkt_divine.configure(text=f"{ex_per_c:.1f} ex")
-                    if hasattr(self, "lbl_hdr_status"):
-                        self.lbl_hdr_status.configure(text_color=THEME["TIER_A"])
-                self.root.after(0, _upd)
-                self.root.after(0, lambda: self._log(f"[Rynek] {msg}"))
+                self.root.after(0, lambda m=msg: self._update_market_labels(m))
+                self.root.after(0, lambda m=msg: self._log(f"[Rynek] {m}"))
             except Exception as e:
-                self.root.after(0, lambda: self.lbl_market.configure(text=f"Błąd pobierania: {e}"))
+                _fresh, cnt = self.market.load_cache(self.market_cache_path, max_age_sec=86400 * 7)
+                if cnt > 0:
+                    self.root.after(0, lambda: self._update_market_labels(f"poe.ninja (offline cache): {cnt} itemów"))
+                else:
+                    self.root.after(0, lambda err=str(e): self.lbl_market.configure(text=f"Błąd pobierania: {err}"))
         threading.Thread(target=worker, daemon=True).start()
 
     def _get_ocr(self):
@@ -2273,6 +2330,7 @@ class PoE2HelperApp:
             ]
             status_prefix = "Przerwano (Esc) • " if aborted else ""
             summary = f"{status_prefix}💰 Suma Stasha: {self.market.format_price(sum_div)} ({sum_div:.2f} div, {len(sorted_items)} typów)"
+            self._save_stash_cache(summary, lines)
             self.root.after(0, lambda: on_done(summary, lines))
 
         threading.Thread(target=worker, daemon=True).start()

@@ -499,6 +499,9 @@ class StashScannerWindow(ctk.CTkToplevel):
             state="disabled",
         )
         self.list_box.pack(fill="both", expand=True, padx=14, pady=(0, 12))
+        if getattr(app, "last_stash_scan", None):
+            s_sum, s_lines = app.last_stash_scan
+            self._on_done(s_sum, s_lines)
 
     def _start(self) -> None:
         try:
