@@ -286,11 +286,14 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
 
         def _send_json(self, obj: dict, code: int = 200) -> None:
             raw = json.dumps(obj).encode("utf-8")
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(raw)))
-            self.end_headers()
-            self.wfile.write(raw)
+            try:
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+            except (ConnectionResetError, BrokenPipeError, OSError):
+                pass
 
         def do_GET(self):
             if self.headers.get("Origin") or self.headers.get("Sec-Fetch-Site") == "cross-site":
