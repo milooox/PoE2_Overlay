@@ -339,25 +339,28 @@ class PoE2HelperApp:
             self.bg_label.place(x=0, y=0, relwidth=1, relheight=1)
             self.bg_label.lower()
 
-        header = ctk.CTkFrame(self.root, fg_color=THEME["BG_ROOT"], corner_radius=0, height=50)
-        header.pack(fill="x", padx=24, pady=(14, 0))
+        header = ctk.CTkFrame(
+            self.root, fg_color=THEME["BG_CARD"], corner_radius=10,
+            border_width=1, border_color=THEME["BORDER_SUBTLE"], width=812, height=48,
+        )
+        header.place(x=24, y=18)
         header.pack_propagate(False)
 
         png_path = self._asset_path("app_icon.png")
         if os.path.exists(png_path):
-            logo_img = ctk.CTkImage(light_image=Image.open(png_path), dark_image=Image.open(png_path), size=(28, 28))
-            ctk.CTkLabel(header, image=logo_img, text="").pack(side="left", padx=(0, 8))
+            logo_img = ctk.CTkImage(light_image=Image.open(png_path), dark_image=Image.open(png_path), size=(26, 26))
+            ctk.CTkLabel(header, image=logo_img, text="").pack(side="left", padx=(12, 8))
 
-        ctk.CTkLabel(header, text="PoE2 Helper", font=("Segoe UI", 16, "bold"), text_color=THEME["ACCENT_GOLD"]).pack(side="left")
+        ctk.CTkLabel(header, text="PoE2 Helper", font=("Segoe UI", 15, "bold"), text_color=THEME["ACCENT_GOLD"]).pack(side="left")
 
         right_hdr = ctk.CTkFrame(header, fg_color="transparent")
-        right_hdr.pack(side="right")
+        right_hdr.pack(side="right", padx=(0, 10))
         self.lbl_hdr_status = ctk.CTkLabel(right_hdr, text="●", font=("Segoe UI", 13), text_color=THEME["TIER_A"])
         self.lbl_hdr_status.pack(side="left", padx=(0, 8))
         ctk.CTkButton(
-            right_hdr, text="⚙️", width=34, height=30, corner_radius=8,
+            right_hdr, text="⚙️", width=32, height=28, corner_radius=7,
             fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
-            text_color=THEME["TEXT_MAIN"], font=("Segoe UI", 14), command=self._open_settings,
+            text_color=THEME["TEXT_MAIN"], font=("Segoe UI", 13), command=self._open_settings,
         ).pack(side="left")
 
         self.nav_var = tk.StringVar(value="🎯 Frenzy")
@@ -365,27 +368,21 @@ class PoE2HelperApp:
             header,
             values=["🎯 Frenzy", "🧭 Ekspedycja", "🎛️ Filtry", "🗺️ Kampania"],
             variable=self.nav_var,
-            fg_color=THEME["BG_CARD"],
+            fg_color=THEME["BG_INNER"],
             selected_color=THEME["BTN_SECONDARY"],
             selected_hover_color=THEME["BG_HOVER"],
-            unselected_color=THEME["BG_ROOT"],
-            unselected_hover_color=THEME["BG_CARD"],
+            unselected_color=THEME["BG_CARD"],
+            unselected_hover_color=THEME["BG_INNER"],
             text_color=THEME["TEXT_MAIN"],
             font=("Segoe UI", 11, "bold"),
-            height=32,
+            height=30,
             command=self._on_nav_tab,
         )
-        self.nav_tabs.pack(side="right", padx=(0, 14))
+        self.nav_tabs.pack(side="right", padx=(0, 12))
 
-        ctk.CTkFrame(self.root, fg_color=THEME["BORDER_SUBTLE"], height=1).pack(fill="x", padx=24, pady=(2, 8))
-
-        self.content_area = ctk.CTkFrame(self.root, fg_color="transparent")
-        self.content_area.pack(fill="both", expand=True, padx=24, pady=(0, 4))
-
-        self.tab_frenzy = ctk.CTkFrame(self.content_area, fg_color="transparent")
-        self.tab_exp = ctk.CTkFrame(self.content_area, fg_color="transparent")
-        self.tab_filters = ctk.CTkFrame(self.content_area, fg_color="transparent")
-        self.tab_camp = ctk.CTkFrame(self.content_area, fg_color="transparent")
+        self._tab_widgets: dict[str, list[tuple[tk.Widget, dict]]] = {
+            "frenzy": [], "exp": [], "filters": [], "camp": [],
+        }
 
         self._build_frenzy_tab()
         self._build_expedition_tab()
@@ -393,20 +390,24 @@ class PoE2HelperApp:
         self._build_campaign_tab()
         self._switch_tab("frenzy")
 
-        footer = ctk.CTkFrame(self.root, fg_color="transparent", height=26)
-        footer.pack(fill="x", padx=24, pady=(2, 12))
+        footer = ctk.CTkFrame(
+            self.root, fg_color=THEME["BG_CARD"], corner_radius=8,
+            border_width=1, border_color=THEME["BORDER_SUBTLE"], width=812, height=28,
+        )
+        footer.place(x=24, y=534)
+        footer.pack_propagate(False)
         self.lbl_footer_keys = ctk.CTkLabel(
             footer, text=f"F10 / Shift+N: zamknij  •  {self.cfg.get('exp_hotkey', 'F8')}: skanuj",
             font=("Segoe UI", 10), text_color=THEME["TEXT_MUTED"],
         )
-        self.lbl_footer_keys.pack(side="left")
+        self.lbl_footer_keys.pack(side="left", padx=(12, 0))
 
         self.btn_logs_toggle = ctk.CTkButton(
             footer, text="📜 Logi ▾", width=72, height=22, corner_radius=6,
-            fg_color="transparent", hover_color=THEME["BG_CARD"], border_width=0,
+            fg_color="transparent", hover_color=THEME["BG_INNER"], border_width=0,
             text_color=THEME["TEXT_MUTED"], font=("Segoe UI", 10), command=self._toggle_logs_drawer,
         )
-        self.btn_logs_toggle.pack(side="right")
+        self.btn_logs_toggle.pack(side="right", padx=(0, 8))
         ctk.CTkLabel(
             footer, text=f"v{APP_VERSION}", font=("Segoe UI", 10), text_color=THEME["TEXT_MUTED"]
         ).pack(side="right", padx=(0, 10))
@@ -442,31 +443,27 @@ class PoE2HelperApp:
         self._switch_tab(mapping.get(val, "frenzy"))
 
     def _switch_tab(self, which: str) -> None:
-        self.tab_frenzy.pack_forget()
-        self.tab_exp.pack_forget()
-        self.tab_filters.pack_forget()
-        self.tab_camp.pack_forget()
-        if which == "frenzy":
-            self.tab_frenzy.pack(fill="both", expand=True)
-            self.nav_var.set("🎯 Frenzy")
-        elif which == "exp":
-            self.tab_exp.pack(fill="both", expand=True)
-            self.nav_var.set("🧭 Ekspedycja")
-        elif which == "filters":
-            self.tab_filters.pack(fill="both", expand=True)
-            self.nav_var.set("🎛️ Filtry")
-        else:
-            self.tab_camp.pack(fill="both", expand=True)
-            self.nav_var.set("🗺️ Kampania")
+        for k, items in self._tab_widgets.items():
+            for w, _kw in items:
+                w.place_forget()
+        for w, kw in self._tab_widgets.get(which, []):
+            w.place(**kw)
+        nav_map = {
+            "frenzy": "🎯 Frenzy",
+            "exp": "🧭 Ekspedycja",
+            "filters": "🎛️ Filtry",
+            "camp": "🗺️ Kampania",
+        }
+        self.nav_var.set(nav_map.get(which, "🎯 Frenzy"))
 
     def _toggle_logs_drawer(self) -> None:
         self.logs_visible = not self.logs_visible
         if self.logs_visible:
-            self.log_drawer.pack(fill="x", padx=16, pady=(0, 10))
+            self.log_drawer.place(x=24, y=572, width=812, height=126)
             self.btn_logs_toggle.configure(text="📜 Logi ▴")
             self.root.geometry("860x710")
         else:
-            self.log_drawer.pack_forget()
+            self.log_drawer.place_forget()
             self.btn_logs_toggle.configure(text="📜 Logi ▾")
             self.root.geometry("860x580")
 
@@ -491,28 +488,20 @@ class PoE2HelperApp:
         self.var_zoom = tk.DoubleVar(value=self.cfg["zoom"])
         self.var_fps = tk.IntVar(value=self.cfg["fps"])
 
-        top = ctk.CTkFrame(self.tab_frenzy, fg_color="transparent")
-        top.pack(fill="x", pady=(4, 10))
         self.btn_toggle = ctk.CTkButton(
-            top, text="▶  Uruchom nakładkę", height=44, corner_radius=10,
+            self.root, text="▶  Uruchom nakładkę", width=630, height=44, corner_radius=10,
             fg_color=THEME["BTN_PRIMARY"], hover_color=THEME["BTN_PRIMARY_HOVER"], border_width=0,
             font=("Segoe UI", 14, "bold"), command=self._toggle_running,
         )
-        self.btn_toggle.pack(side="left", fill="x", expand=True, padx=(0, 8))
         self.btn_edit = ctk.CTkButton(
-            top, text="✥  Przesuń okienko", width=170, height=44, corner_radius=10,
-            fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"], border_width=0,
+            self.root, text="✥  Przesuń okienko", width=170, height=44, corner_radius=10,
+            fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"], border_width=1, border_color=THEME["BORDER_SUBTLE"],
             text_color=THEME["TEXT_MAIN"], font=("Segoe UI", 12, "bold"), command=self._toggle_edit_mode,
         )
-        self.btn_edit.pack(side="right")
 
-        mid = ctk.CTkFrame(self.tab_frenzy, fg_color="transparent")
-        mid.pack(fill="both", expand=True, pady=(0, 4))
-        mid.grid_columnconfigure(0, weight=1, uniform="col")
-        mid.grid_columnconfigure(1, weight=1, uniform="col")
-
-        f_disp = self._make_card(mid, "🖥 Wygląd nakładki")
-        f_disp.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        f_disp = self._make_card(self.root, "🖥 Wygląd nakładki")
+        f_disp.configure(width=400, height=388)
+        f_disp.pack_propagate(False)
 
         s1 = ctk.CTkFrame(f_disp, fg_color="transparent")
         s1.pack(fill="x", padx=14, pady=(2, 6))
@@ -536,8 +525,9 @@ class PoE2HelperApp:
             text_color=THEME["TEXT_MAIN"], font=("Segoe UI", 10, "bold"), command=self._select_scan_area,
         ).pack(side="right", padx=6, pady=6)
 
-        f_mouse = self._make_card(mid, "🖱️ Myszka PoE 2 (aktywna w oknie gry)")
-        f_mouse.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+        f_mouse = self._make_card(self.root, "🖱️ Myszka PoE 2 (aktywna w oknie gry)")
+        f_mouse.configure(width=400, height=388)
+        f_mouse.pack_propagate(False)
 
         self.var_mouse_wheel = tk.BooleanVar(value=bool(self.cfg.get("mouse_wheel_click", False)))
         self.var_mouse_hold = tk.BooleanVar(value=bool(self.cfg.get("mouse_hold_mmb", False)))
@@ -566,6 +556,13 @@ class PoE2HelperApp:
             font=("Segoe UI", 10, "bold"), command=lambda _v: self._on_mouse_setting_changed(),
         ).pack(side="left", fill="x", expand=True)
 
+        self._tab_widgets["frenzy"] = [
+            (self.btn_toggle, {"x": 24, "y": 78}),
+            (self.btn_edit, {"x": 666, "y": 78}),
+            (f_disp, {"x": 24, "y": 134}),
+            (f_mouse, {"x": 436, "y": 134}),
+        ]
+
     def _on_mouse_setting_changed(self) -> None:
         btn_map = {"LPM": "left", "PPM": "right", "LPM + PPM": "both"}
         self.cfg["mouse_wheel_click"] = bool(self.var_mouse_wheel.get())
@@ -583,13 +580,9 @@ class PoE2HelperApp:
 
     # ==================== ZAKŁADKA 2: EKSPEDYCJA & TRADE ====================
     def _build_expedition_tab(self) -> None:
-        mid = ctk.CTkFrame(self.tab_exp, fg_color="transparent")
-        mid.pack(fill="x", pady=(4, 10))
-        mid.grid_columnconfigure(0, weight=55, uniform="ecol")
-        mid.grid_columnconfigure(1, weight=45, uniform="ecol")
-
-        f_mkt = self._make_card(mid, "⚖️ Status rynku (poe.ninja)")
-        f_mkt.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        f_mkt = self._make_card(self.root, "⚖️ Status rynku (poe.ninja)")
+        f_mkt.configure(width=442, height=224)
+        f_mkt.pack_propagate(False)
 
         cur_row = ctk.CTkFrame(f_mkt, fg_color="transparent")
         cur_row.pack(fill="x", padx=14, pady=(2, 10))
@@ -628,8 +621,9 @@ class PoE2HelperApp:
             text_color=THEME["TEXT_MAIN"], font=("Segoe UI", 10), command=self._refresh_market_async,
         ).pack(side="right")
 
-        f_ctrl = self._make_card(mid, "✦ Skaner Ekspedycji")
-        f_ctrl.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+        f_ctrl = self._make_card(self.root, "✦ Skaner Ekspedycji")
+        f_ctrl.configure(width=358, height=224)
+        f_ctrl.pack_propagate(False)
 
         hk = self.cfg.get("exp_hotkey", "F8")
         self.btn_scan_now = ctk.CTkButton(
@@ -653,8 +647,9 @@ class PoE2HelperApp:
             text_color=THEME["TEXT_MAIN"], font=("Segoe UI", 10), command=self._hide_exp_overlay,
         ).pack(side="right")
 
-        f_sum = self._make_card(self.tab_exp, "◆ Ściągawka Tierów Run (ikony Ekspedycji)")
-        f_sum.pack(fill="x", pady=(0, 4))
+        f_sum = self._make_card(self.root, "◆ Ściągawka Tierów Run (ikony Ekspedycji)")
+        f_sum.configure(width=812, height=164)
+        f_sum.pack_propagate(False)
 
         runes_row = ctk.CTkFrame(f_sum, fg_color="transparent")
         runes_row.pack(fill="x", padx=14, pady=(0, 10))
@@ -668,8 +663,9 @@ class PoE2HelperApp:
         ]
         for idx, (rname, rtier, rcol) in enumerate(rune_meta):
             runes_row.grid_columnconfigure(idx, weight=1, uniform="rn")
-            pill = ctk.CTkFrame(runes_row, fg_color=THEME["BG_INNER"], corner_radius=8, border_width=0)
+            pill = ctk.CTkFrame(runes_row, fg_color=THEME["BG_INNER"], corner_radius=8, border_width=0, height=54)
             pill.grid(row=0, column=idx, sticky="ew", padx=3)
+            pill.pack_propagate(False)
             ctk.CTkFrame(pill, fg_color=rcol, width=3, corner_radius=2).pack(side="left", fill="y", pady=4, padx=(4, 2))
             b64 = BUILTIN_RUNE_B64.get(rname)
             if b64:
@@ -687,6 +683,12 @@ class PoE2HelperApp:
         )
         self.lbl_exp_summary.pack(fill="x", padx=14, pady=(0, 8))
 
+        self._tab_widgets["exp"] = [
+            (f_mkt, {"x": 24, "y": 78}),
+            (f_ctrl, {"x": 478, "y": 78}),
+            (f_sum, {"x": 24, "y": 314}),
+        ]
+
     # ==================== ZAKŁADKA FILTRY POE 2 ====================
     def _filters_source_dir(self) -> str:
         return self.filters_mgr.source_dir()
@@ -698,21 +700,25 @@ class PoE2HelperApp:
         return FiltersManager.default_poe2_dir()
 
     def _build_filters_tab(self) -> None:
-        top_bar = ctk.CTkFrame(self.tab_filters, fg_color="transparent")
-        top_bar.pack(fill="x", pady=(4, 10))
+        top_bar = ctk.CTkFrame(
+            self.root, fg_color=THEME["BG_CARD"], corner_radius=10,
+            border_width=1, border_color=THEME["BORDER_SUBTLE"], width=812, height=48,
+        )
+        top_bar.pack_propagate(False)
         self.lbl_poe2_dir = ctk.CTkLabel(
             top_bar, text=f"Folder docelowy: {self._poe2_filters_dir()}",
             text_color=THEME["TEXT_MUTED"], font=("Consolas", 10), anchor="w"
         )
-        self.lbl_poe2_dir.pack(side="left", fill="x", expand=True)
+        self.lbl_poe2_dir.pack(side="left", fill="x", expand=True, padx=(14, 8))
         ctk.CTkButton(
             top_bar, text="📂 Otwórz", width=90, height=28, corner_radius=7,
             fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
             text_color=THEME["TEXT_MAIN"], font=("Segoe UI", 10), command=self._open_poe2_filters_dir,
-        ).pack(side="right")
+        ).pack(side="right", padx=(0, 12))
 
-        f_list = self._make_card(self.tab_filters, "🎛️ Filtry kasynowe PoE 2")
-        f_list.pack(fill="x", pady=(0, 6))
+        f_list = self._make_card(self.root, "🎛️ Filtry kasynowe PoE 2")
+        f_list.configure(width=812, height=384)
+        f_list.pack_propagate(False)
         self.filter_install_btns: dict[str, ctk.CTkButton] = {}
         dst_dir = self._poe2_filters_dir()
         for fname, title, desc in AVAILABLE_FILTERS:
@@ -775,10 +781,16 @@ class PoE2HelperApp:
                 )
             self._log(f"[Filtry] {msg}")
 
+        self._tab_widgets["filters"] = [
+            (top_bar, {"x": 24, "y": 78}),
+            (f_list, {"x": 24, "y": 138}),
+        ]
+
     # ==================== ZAKŁADKA KAMPANIA (poe2way + Client.txt) ====================
     def _build_campaign_tab(self) -> None:
-        f_ctrl = self._make_card(self.tab_camp)
-        f_ctrl.pack(fill="x", pady=(4, 10))
+        f_ctrl = self._make_card(self.root)
+        f_ctrl.configure(width=812, height=52)
+        f_ctrl.pack_propagate(False)
         crow = ctk.CTkFrame(f_ctrl, fg_color="transparent")
         crow.pack(fill="x", padx=14, pady=10)
 
@@ -812,8 +824,9 @@ class PoE2HelperApp:
         )
         self.btn_camp_ov.pack(side="right")
 
-        f_step = self._make_card(self.tab_camp, "Checklista (poe2way.com)")
-        f_step.pack(fill="both", expand=True, pady=(0, 4))
+        f_step = self._make_card(self.root, "Checklista (poe2way.com)")
+        f_step.configure(width=812, height=380)
+        f_step.pack_propagate(False)
         sbar = ctk.CTkFrame(f_step, fg_color="transparent")
         sbar.pack(fill="x", padx=14, pady=(0, 8))
 
@@ -851,6 +864,11 @@ class PoE2HelperApp:
             f_step, text="", font=("Segoe UI", 10, "bold"), text_color=THEME["TIER_A"], anchor="w", wraplength=780, justify="left"
         )
         self.lbl_camp_reward.pack(fill="x", padx=14, pady=(0, 10))
+
+        self._tab_widgets["camp"] = [
+            (f_ctrl, {"x": 24, "y": 78}),
+            (f_step, {"x": 24, "y": 142}),
+        ]
 
     def _build_campaign_overlay(self) -> None:
         self.camp_ov = tk.Toplevel(self.root)

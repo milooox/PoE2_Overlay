@@ -2,7 +2,7 @@
 import ctypes
 
 THEME = {
-    "BG_ROOT": "#111518",
+    "BG_ROOT": "#0C0F11",
     "BG_CARD": "#161B22",
     "BG_INNER": "#1C222D",
     "BG_HOVER": "#252C3B",
