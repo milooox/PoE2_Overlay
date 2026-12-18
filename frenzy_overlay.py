@@ -1883,7 +1883,6 @@ class PoE2HelperApp:
                 or (u32.GetAsyncKeyState(0xA4) & 0x8000)
                 or (u32.GetAsyncKeyState(0xA5) & 0x8000)
                 or (event.state & 0x20000)
-                or (event.state & 0x0008)
             )
             ralt = bool(u32.GetAsyncKeyState(0xA5) & 0x8000)
             ctrl = bool((u32.GetAsyncKeyState(0x11) & 0x8000) or (event.state & 0x0004))
