@@ -199,6 +199,7 @@ class PoE2HelperApp:
         self.item_hotkey_down = False
         self.stash_hotkey_down = False
         self.scanning_stash = False
+        self._closing_event = threading.Event()
         self._item_price_win = None
         self.ocr_engine = None
         self.ocr_lock = threading.Lock()
@@ -236,6 +237,7 @@ class PoE2HelperApp:
         self._build_ui()
         self._build_overlay_window()
         self._build_exp_overlay_window()
+        self._build_stash_overlay_window()
         self._build_campaign_overlay()
         self._apply_mouse_settings()
         self.root.after(450, self._poll_client_log)
@@ -2420,25 +2422,77 @@ class PoE2HelperApp:
         summary = f"{prefix}💰 Suma Stasha: {self.market.format_price(sum_div)} ({sum_div:.2f} div, {len(sorted_items)} wycenionych)"
         return summary, lines
 
+    def _build_stash_overlay_window(self) -> None:
+        self.stash_ov = tk.Toplevel(self.root)
+        self.stash_ov.overrideredirect(True)
+        self.stash_ov.attributes("-topmost", True)
+        self.stash_ov.attributes("-alpha", 0.90)
+        self.stash_ov.configure(bg="#010101")
+        self.stash_ov.attributes("-transparentcolor", "#010101")
+        self.stash_canvas = tk.Canvas(self.stash_ov, bg="#010101", highlightthickness=0)
+        self.stash_canvas.pack(fill="both", expand=True)
+        self.stash_ov.update_idletasks()
+        self.stash_hwnd = ctypes.windll.user32.GetParent(self.stash_ov.winfo_id())
+        set_click_through(self.stash_hwnd, True)
+        self.stash_ov.withdraw()
+
+    def _show_stash_overlay(self, bbox: tuple[int, int, int, int]) -> None:
+        if self._closing_event.is_set():
+            return
+        x1, y1, x2, y2 = bbox
+        self.stash_ov.geometry(f"{x2 - x1}x{y2 - y1}+{x1}+{y1}")
+        self.stash_canvas.delete("all")
+        self.stash_ov.deiconify()
+        set_click_through(self.stash_hwnd, True)
+
+    def _hide_stash_overlay(self) -> None:
+        try:
+            self.stash_ov.withdraw()
+        except Exception:
+            pass
+
+    def _draw_stash_slot(self, bbox: tuple[int, int, int, int], cx: int, cy: int, color: str, tag: str = "") -> int | None:
+        if self._closing_event.is_set():
+            return None
+        x1, y1, _x2, _y2 = bbox
+        lx, ly = cx - x1, cy - y1
+        r = 13
+        return self.stash_canvas.create_rectangle(
+            lx - r, ly - r, lx + r, ly + r,
+            outline=color, width=2, tags=tag or (),
+        )
+
     def _start_stash_scan(self, tabs_count: int, skip_gems: bool, skip_currency: bool, use_trade: bool, on_progress, on_done) -> None:
         if self.scanning_stash:
             return
         self.scanning_stash = True
         bbox = tuple(self.cfg.get("stash_bbox") or [int(self.sw * 0.01), int(self.sh * 0.13), int(self.sw * 0.34), int(self.sh * 0.70)])
+        self.root.after(0, lambda: self._show_stash_overlay(bbox))
+
+        def _safe_ui(fn) -> None:
+            if not self._closing_event.is_set():
+                try:
+                    self.root.after(0, fn)
+                except Exception:
+                    pass
 
         def worker():
             try:
                 u32 = ctypes.windll.user32
                 if not is_poe2_foreground():
                     focus_poe2_window()
-                    time.sleep(0.25)
+                    if self._closing_event.wait(0.25):
+                        return
                 for _sec in range(25):
+                    if self._closing_event.is_set():
+                        return
                     if u32.GetAsyncKeyState(0x1B) & 0x8000:
-                        self.root.after(0, lambda: on_done("Przerwano (Esc).", []))
+                        _safe_ui(lambda: on_done("Przerwano (Esc).", []))
                         return
                     if is_poe2_foreground():
                         break
-                    time.sleep(0.1)
+                    if self._closing_event.wait(0.1):
+                        return
 
                 trade_alive = use_trade and self._is_trade_bridge_alive()
                 totals: dict[str, dict] = {}
@@ -2447,25 +2501,30 @@ class PoE2HelperApp:
                 retry_queue: list[dict] = []
                 aborted = False
                 for t_idx in range(tabs_count):
-                    if (u32.GetAsyncKeyState(0x1B) & 0x8000) or not is_poe2_foreground():
+                    if self._closing_event.is_set() or (u32.GetAsyncKeyState(0x1B) & 0x8000) or not is_poe2_foreground():
                         aborted = True
                         break
+                    _safe_ui(lambda: self.stash_canvas.delete("all"))
                     grab = ImageGrab.grab(bbox=bbox, all_screens=True).convert("RGB")
                     pts = detect_occupied_points(grab, bbox)
-                    self.root.after(0, lambda ti=t_idx + 1, n=len(pts): on_progress(f"Zakładka {ti}/{tabs_count}: wykryto {n} slotów..."))
+                    _safe_ui(lambda ti=t_idx + 1, n=len(pts): on_progress(f"Zakładka {ti}/{tabs_count}: wykryto {n} slotów..."))
                     seen_nonstackable: set[str] = set()
                     prev_raw = ""
                     for s_idx, (cx, cy) in enumerate(pts):
-                        if (u32.GetAsyncKeyState(0x1B) & 0x8000) or not is_poe2_foreground():
+                        if self._closing_event.is_set() or (u32.GetAsyncKeyState(0x1B) & 0x8000) or not is_poe2_foreground():
                             aborted = True
                             break
                         u32.SetCursorPos(int(cx), int(cy))
-                        time.sleep(0.035)
+                        if self._closing_event.wait(0.035):
+                            aborted = True
+                            break
                         u32.keybd_event(0x11, 0, 0, 0)
                         u32.keybd_event(0x43, 0, 0, 0)
                         u32.keybd_event(0x43, 0, 2, 0)
                         u32.keybd_event(0x11, 0, 2, 0)
-                        time.sleep(0.045)
+                        if self._closing_event.wait(0.045):
+                            aborted = True
+                            break
                         raw = self._read_clipboard_sync()
                         if not raw or raw == prev_raw:
                             continue
@@ -2477,7 +2536,9 @@ class PoE2HelperApp:
                             seen_nonstackable.add(raw)
 
                         parsed = parse_stash_clipboard(raw, skip_gems=skip_gems, skip_currency=skip_currency)
+                        slot_tag = f"slot_{t_idx}_{s_idx}"
                         if not parsed:
+                            _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#E74C3C", tg))
                             continue
                         name, qty, _ic = parsed
                         info = self.market.parse_and_price_line(f"{qty}x {name}")
@@ -2485,48 +2546,57 @@ class PoE2HelperApp:
                             entry = totals.setdefault(name, {"qty": 0, "div": 0.0})
                             entry["qty"] += qty
                             entry["div"] += float(info["total_div"])
+                            _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#2ECC71", tg))
                         elif use_trade:
                             dval, _pstr, rsn = self._price_stash_item_on_trade(raw, trade_alive)
                             if dval is not None:
                                 entry = totals.setdefault(f"{name} [Trade]", {"qty": 0, "div": 0.0})
                                 entry["qty"] += qty
                                 entry["div"] += dval * qty
+                                _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#2ECC71", tg))
                             else:
                                 reasons[rsn] = reasons.get(rsn, 0) + 1
                                 unpriced.append(name)
                                 if rsn == "429_limit":
-                                    retry_queue.append({"name": name, "qty": qty, "raw": raw})
+                                    _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#F39C12", tg))
+                                    retry_queue.append({"name": name, "qty": qty, "raw": raw, "tag": slot_tag, "tab": t_idx})
+                                else:
+                                    _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#E74C3C", tg))
                         else:
                             unpriced.append(name)
+                            _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#E74C3C", tg))
                         if (s_idx + 1) % 5 == 0:
-                            self.root.after(0, lambda ti=t_idx + 1, si=s_idx + 1, n=len(pts): on_progress(f"Zakładka {ti}/{tabs_count} • Slot {si}/{n}"))
+                            _safe_ui(lambda ti=t_idx + 1, si=s_idx + 1, n=len(pts): on_progress(f"Zakładka {ti}/{tabs_count} • Slot {si}/{n}"))
                     if aborted or t_idx + 1 >= tabs_count:
                         break
                     u32.keybd_event(0x27, 0, 0, 0)
                     u32.keybd_event(0x27, 0, 2, 0)
-                    time.sleep(0.28)
+                    if self._closing_event.wait(0.28):
+                        aborted = True
+                        break
 
                 status_prefix = "Przerwano (Esc) • " if aborted else ""
                 summary, lines = self._format_stash_report(totals, unpriced, reasons, prefix=status_prefix)
                 self._save_stash_cache(summary, lines)
-                self._save_stash_retry_queue(retry_queue)
-                self.root.after(0, lambda s=summary, ln=lines: on_done(s, ln))
+                self._save_stash_retry_queue([{"name": q["name"], "qty": q["qty"], "raw": q["raw"]} for q in retry_queue])
+                _safe_ui(lambda s=summary, ln=lines: on_done(s, ln))
 
                 # Ponawianie kolejki 429 z adaptacyjnym odstępem: 1s -> 2s -> 4s -> 8s -> 11s
-                if retry_queue and trade_alive and not aborted:
+                if retry_queue and trade_alive and not aborted and not self._closing_event.is_set():
                     backoff_steps = [1.0, 2.0, 4.0, 8.0, 11.0]
                     b_idx = 0
                     rem = list(retry_queue)
                     for item_q in retry_queue:
-                        if (u32.GetAsyncKeyState(0x1B) & 0x8000) or not getattr(self, "hotkeys_active", True):
+                        if self._closing_event.is_set() or (u32.GetAsyncKeyState(0x1B) & 0x8000):
                             break
                         placed = False
                         while b_idx < len(backoff_steps):
                             wait_s = backoff_steps[b_idx]
-                            self.root.after(0, lambda w=wait_s, left=len(rem), nm=item_q["name"]: on_progress(
+                            _safe_ui(lambda w=wait_s, left=len(rem), nm=item_q["name"]: on_progress(
                                 f"⏳ Ponawianie 429 ({left} w kolejce, odstęp {int(w)}s): {nm}..."
                             ))
-                            time.sleep(wait_s)
+                            if self._closing_event.wait(wait_s):
+                                return
                             dval, _pstr, rsn = self._price_stash_item_on_trade(item_q["raw"], True, sleep_on_ok=0.0)
                             if rsn == "429_limit":
                                 b_idx += 1
@@ -2541,15 +2611,19 @@ class PoE2HelperApp:
                                     reasons["429_limit"] -= 1
                                     if reasons["429_limit"] == 0:
                                         reasons.pop("429_limit", None)
+                                _safe_ui(lambda tg=item_q.get("tag", ""): self.stash_canvas.itemconfig(tg, outline="#2ECC71") if tg else None)
+                            else:
+                                _safe_ui(lambda tg=item_q.get("tag", ""): self.stash_canvas.itemconfig(tg, outline="#E74C3C") if tg else None)
                             placed = True
                             break
                         if not placed:
                             b_idx = len(backoff_steps) - 1
+                            _safe_ui(lambda tg=item_q.get("tag", ""): self.stash_canvas.itemconfig(tg, outline="#E74C3C") if tg else None)
                         rem = rem[1:]
-                        self._save_stash_retry_queue(rem)
+                        self._save_stash_retry_queue([{"name": q["name"], "qty": q["qty"], "raw": q["raw"]} for q in rem])
                         s2, l2 = self._format_stash_report(totals, unpriced, reasons, prefix=f"Ponowiono 429 ({len(rem)} zostało) • " if rem else "")
                         self._save_stash_cache(s2, l2)
-                        self.root.after(0, lambda s=s2, ln=l2: on_done(s, ln))
+                        _safe_ui(lambda s=s2, ln=l2: on_done(s, ln))
             finally:
                 self.scanning_stash = False
 
@@ -2608,6 +2682,7 @@ class PoE2HelperApp:
     def _quit(self) -> None:
         self.running = False
         self.hotkeys_active = False
+        self._closing_event.set()
         if hasattr(self, "mouse_clicker"):
             self.mouse_clicker.stop()
         self._save_config()
@@ -2616,12 +2691,23 @@ class PoE2HelperApp:
                 self.trade_proc.terminate()
             except Exception:
                 pass
-        for w in (self.overlay, self.exp_ov, self.camp_ov):
-            try:
-                w.destroy()
-            except Exception:
-                pass
-        self.root.destroy()
+        for w in (
+            getattr(self, "_stash_win", None),
+            getattr(self, "_item_price_win", None),
+            getattr(self, "stash_ov", None),
+            getattr(self, "overlay", None),
+            getattr(self, "exp_ov", None),
+            getattr(self, "camp_ov", None),
+        ):
+            if w is not None:
+                try:
+                    w.destroy()
+                except Exception:
+                    pass
+        try:
+            self.root.destroy()
+        except Exception:
+            pass
 
     def run(self) -> None:
         self.root.mainloop()

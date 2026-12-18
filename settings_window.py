@@ -447,6 +447,7 @@ class StashScannerWindow(ctk.CTkToplevel):
         except Exception:
             pass
         enable_dark_titlebar(self)
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(50, self.focus_force)
 
         top = ctk.CTkFrame(self, fg_color=THEME["BG_CARD"], corner_radius=10, border_width=1, border_color=THEME["BORDER_SUBTLE"])
@@ -511,6 +512,10 @@ class StashScannerWindow(ctk.CTkToplevel):
         if getattr(app, "last_stash_scan", None):
             s_sum, s_lines = app.last_stash_scan
             self._on_done(s_sum, s_lines)
+
+    def _on_close(self) -> None:
+        self.app._hide_stash_overlay()
+        self.destroy()
 
     def _start(self) -> None:
         if getattr(self.app, "scanning_stash", False):
