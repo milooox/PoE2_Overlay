@@ -27,7 +27,13 @@ from mouse_helper import MouseScrollClicker, focus_poe2_window, is_poe2_foregrou
 from quest_ocr_tracker import QuestOcrTracker
 from rune_scanner import RuneScanner
 from settings_window import ChangelogWindow, ItemPriceWindow, SettingsWindow, StashScannerWindow
-from stash_scanner import detect_occupied_points, parse_stash_clipboard
+from stash_scanner import (
+    INV_COLS,
+    INV_ROWS,
+    compute_inventory_dump_points,
+    detect_occupied_points,
+    parse_stash_clipboard,
+)
 from item_price_checker import StatDatabase, build_trade_query, parse_poe2_clipboard
 from ui_theme import THEME, MODULE_DEFS, enable_dark_titlebar, make_glass_card_image
 import updater
@@ -203,6 +209,8 @@ class PoE2HelperApp:
         self.stat_db = StatDatabase()
         self.item_hotkey_down = False
         self.stash_hotkey_down = False
+        self.inv_hotkey_down = False
+        self.dumping_inv = False
         self.scanning_stash = False
         self._closing_event = threading.Event()
         self._item_price_win = None
@@ -288,6 +296,10 @@ class PoE2HelperApp:
             "camp_x": 20,
             "camp_y": 240,
             "client_txt_path": "",
+            "inv_bbox": [int(self.sw * 0.655), int(self.sh * 0.54), int(self.sw * 0.985), int(self.sh * 0.79)],
+            "inv_excluded_slots": [],
+            "inv_dump_hotkey": "F6",
+            "inv_dump_hotkey_spec": [0x75, False, False, False],
         }
 
     def _load_config(self) -> dict:
@@ -432,7 +444,7 @@ class PoE2HelperApp:
         self.nav_var = tk.StringVar(value="🎯 Frenzy")
         self.nav_tabs = ctk.CTkSegmentedButton(
             header,
-            values=["🎯 Frenzy", "🧭 Ekspedycja", "🎛️ Filtry", "🗺️ Kampania"],
+            values=["🎯 Frenzy", "🧭 Ekspedycja", "📦 Stash", "🎛️ Filtry", "🗺️ Kampania"],
             variable=self.nav_var,
             fg_color=THEME["BG_INNER"],
             selected_color=THEME["BTN_SECONDARY"],
@@ -447,11 +459,12 @@ class PoE2HelperApp:
         self.nav_tabs.pack(side="right", padx=(0, 12))
 
         self._tab_widgets: dict[str, list[tuple[tk.Widget, dict]]] = {
-            "frenzy": [], "exp": [], "filters": [], "camp": [],
+            "frenzy": [], "exp": [], "stash": [], "filters": [], "camp": [],
         }
 
         self._build_frenzy_tab()
         self._build_expedition_tab()
+        self._build_stash_tab()
         self._build_filters_tab()
         self._build_campaign_tab()
 
@@ -799,6 +812,139 @@ class PoE2HelperApp:
         if custom and isinstance(custom, str):
             return custom
         return FiltersManager.default_poe2_dir()
+
+    def _build_stash_tab(self) -> None:
+        # Lewa karta: Skaner Stasha
+        f_scan = self._make_card(self.root, "◆ Skaner Stasha")
+        f_scan.configure(width=410, height=444)
+        self._apply_glass(f_scan, 24, 78, 410, 444)
+        f_scan.pack_propagate(False)
+
+        r1 = ctk.CTkFrame(f_scan, fg_color="transparent")
+        r1.pack(fill="x", padx=12, pady=(0, 6))
+        ctk.CTkLabel(r1, text="Zakładki (→):", font=("Segoe UI", 10, "bold"), text_color=THEME["TEXT_MAIN"]).pack(side="left")
+        self.var_stash_tabs = tk.StringVar(value="1")
+        ctk.CTkEntry(
+            r1, textvariable=self.var_stash_tabs, width=42, height=26, justify="center",
+            fg_color=THEME["BG_INNER"], border_color=THEME["BORDER_SUBTLE"], text_color=THEME["ACCENT_GOLD"],
+        ).pack(side="left", padx=(6, 8))
+        ctk.CTkButton(
+            r1, text="📐 Zaznacz Stash", width=136, height=26, corner_radius=7,
+            fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
+            font=("Segoe UI", 10, "bold"), command=self._select_stash_area,
+        ).pack(side="right")
+
+        r2 = ctk.CTkFrame(f_scan, fg_color="transparent")
+        r2.pack(fill="x", padx=12, pady=(0, 4))
+        self.var_stash_skip_gems = tk.BooleanVar(value=True)
+        self.var_stash_skip_cur = tk.BooleanVar(value=True)
+        ctk.CTkCheckBox(
+            r2, text="Pomiń Gemy", variable=self.var_stash_skip_gems,
+            fg_color=THEME["BTN_PRIMARY"], border_color=THEME["BORDER_SUBTLE"], font=("Segoe UI", 10),
+        ).pack(side="left", padx=(0, 12))
+        ctk.CTkCheckBox(
+            r2, text="Pomiń Currency", variable=self.var_stash_skip_cur,
+            fg_color=THEME["BTN_PRIMARY"], border_color=THEME["BORDER_SUBTLE"], font=("Segoe UI", 10),
+        ).pack(side="left")
+
+        self.var_stash_use_trade = tk.BooleanVar(value=True)
+        ctk.CTkCheckBox(
+            f_scan, text="Wyceniaj też Uniki / Rare / Jewele / Tablety (Trade)",
+            variable=self.var_stash_use_trade,
+            fg_color=THEME["BTN_PRIMARY"], border_color=THEME["BORDER_SUBTLE"], font=("Segoe UI", 10),
+        ).pack(anchor="w", padx=12, pady=(0, 8))
+
+        self.btn_stash_start = ctk.CTkButton(
+            f_scan, text="▶ Skanuj otwarty Stash (F7 / Esc)", height=32, corner_radius=8,
+            fg_color=THEME["BTN_PRIMARY"], hover_color=THEME["BTN_PRIMARY_HOVER"],
+            font=("Segoe UI", 11, "bold"), command=self._start_stash_scan_from_tab,
+        )
+        self.btn_stash_start.pack(fill="x", padx=12, pady=(0, 6))
+
+        self.lbl_stash_status = ctk.CTkLabel(
+            f_scan, text="Otwórz pierwszą zakładkę w PoE 2 i kliknij Skanuj (F7).",
+            font=("Segoe UI", 10, "bold"), text_color=THEME["ACCENT_GOLD"],
+            fg_color=THEME["BG_INNER"], corner_radius=7, height=28, wraplength=378,
+        )
+        self.lbl_stash_status.pack(fill="x", padx=12, pady=(0, 6))
+
+        self.stash_list_box = ctk.CTkTextbox(
+            f_scan, fg_color=THEME["BG_INNER"], text_color=THEME["TEXT_MAIN"],
+            font=("Consolas", 9), corner_radius=8, border_width=1, border_color=THEME["BORDER_SUBTLE"],
+            state="disabled",
+        )
+        self.stash_list_box.pack(fill="both", expand=True, padx=12, pady=(0, 10))
+        if getattr(self, "last_stash_scan", None):
+            s_sum, s_lines = self.last_stash_scan
+            self._on_stash_tab_done(s_sum, s_lines)
+
+        # Prawa karta: Zrzut Ekwipunku -> Stash (12x5)
+        f_inv = self._make_card(self.root, "◆ Zrzut Ekwipunku → Stash (12×5)")
+        f_inv.configure(width=390, height=444)
+        self._apply_glass(f_inv, 446, 78, 390, 444)
+        f_inv.pack_propagate(False)
+
+        ir1 = ctk.CTkFrame(f_inv, fg_color="transparent")
+        ir1.pack(fill="x", padx=12, pady=(0, 8))
+        ctk.CTkButton(
+            ir1, text="📐 Zaznacz obszar EQ", width=165, height=28, corner_radius=7,
+            fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
+            font=("Segoe UI", 10, "bold"), command=self._select_inv_area,
+        ).pack(side="left")
+        ctk.CTkButton(
+            ir1, text="⌨️ Zmień skrót", width=130, height=28, corner_radius=7,
+            fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
+            font=("Segoe UI", 10, "bold"), command=lambda: self._start_hotkey_capture(target="inv"),
+        ).pack(side="right")
+
+        inv_hk = str(self.cfg.get("inv_dump_hotkey", "F6"))
+        self.btn_inv_dump = ctk.CTkButton(
+            f_inv, text=f"▶ Zrzuć EQ do Stasha ({inv_hk})", height=34, corner_radius=8,
+            fg_color=THEME["BTN_PRIMARY"], hover_color=THEME["BTN_PRIMARY_HOVER"],
+            font=("Segoe UI", 11, "bold"), command=self._trigger_inv_dump,
+        )
+        self.btn_inv_dump.pack(fill="x", padx=12, pady=(0, 6))
+
+        self.lbl_inv_status = ctk.CTkLabel(
+            f_inv, text="", font=("Segoe UI", 10), text_color=THEME["TEXT_MUTED"],
+            fg_color=THEME["BG_INNER"], corner_radius=7, height=26,
+        )
+        self.lbl_inv_status.pack(fill="x", padx=12, pady=(0, 10))
+
+        ctk.CTkLabel(
+            f_inv, text="Wykluczone sloty (kliknij, aby pominąć przy zrzucie):",
+            font=("Segoe UI", 10, "bold"), text_color=THEME["TEXT_MAIN"], anchor="w",
+        ).pack(fill="x", padx=12, pady=(0, 6))
+
+        grid_wrap = tk.Frame(f_inv, bg=THEME["BG_INNER"], highlightthickness=1, highlightbackground=THEME["BORDER_SUBTLE"])
+        grid_wrap.pack(padx=12, pady=(0, 10))
+        self._inv_slot_btns: dict[tuple[int, int], tk.Button] = {}
+        for row in range(INV_ROWS):
+            for col in range(INV_COLS):
+                btn = tk.Button(
+                    grid_wrap, text="", width=2, height=1, relief="flat", bd=0,
+                    font=("Segoe UI", 8, "bold"), cursor="hand2",
+                    command=lambda c=col, r=row: self._toggle_inv_excluded(c, r),
+                )
+                btn.grid(row=row, column=col, padx=1, pady=1, ipadx=2, ipady=2)
+                self._inv_slot_btns[(col, row)] = btn
+        self._refresh_inv_grid()
+
+        ir_bot = ctk.CTkFrame(f_inv, fg_color="transparent")
+        ir_bot.pack(fill="x", padx=12, pady=(2, 10))
+        ctk.CTkButton(
+            ir_bot, text="🗑 Wyczyść wykluczenia", width=155, height=26, corner_radius=7,
+            fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
+            font=("Segoe UI", 10), command=self._clear_inv_excluded,
+        ).pack(side="left")
+        ctk.CTkLabel(
+            ir_bot, text="Czerwony = pominięty", font=("Segoe UI", 9), text_color=THEME["TEXT_MUTED"],
+        ).pack(side="right")
+
+        self._tab_widgets["stash"] = [
+            (f_scan, {"x": 24, "y": 78}),
+            (f_inv, {"x": 446, "y": 78}),
+        ]
 
     def _build_filters_tab(self) -> None:
         top_bar = ctk.CTkFrame(
@@ -2189,6 +2335,14 @@ class PoE2HelperApp:
             if target == "item":
                 self.cfg["item_hotkey"] = label
                 self.cfg["item_hotkey_spec"] = [vk, shift, alt, ctrl]
+            elif target == "inv":
+                self.cfg["inv_dump_hotkey"] = label
+                self.cfg["inv_dump_hotkey_spec"] = [vk, shift, alt, ctrl]
+                if hasattr(self, "btn_inv_dump"):
+                    self.btn_inv_dump.configure(text=f"▶ Zrzuć EQ do Stasha ({label})")
+                if hasattr(self, "lbl_inv_status"):
+                    excl_cnt = len(self.cfg.get("inv_excluded_slots") or [])
+                    self.lbl_inv_status.configure(text=f"Wykluczone sloty: {excl_cnt} • Otwórz Stash i naciśnij {label}")
             else:
                 self.cfg["exp_hotkey"] = label
                 self.cfg["exp_hotkey_spec"] = [vk, shift, alt, ctrl]
@@ -2286,6 +2440,22 @@ class PoE2HelperApp:
                     return
                 prices = res.get("prices") or []
                 total = int(res.get("total", 0) or 0)
+                used_relaxed = False
+                if not prices and filters and any(mv is not None and mv > 0 for _sid, mv in filters):
+                    relaxed = [(sid, round(mv * 0.9, 1) if (mv is not None and mv > 0) else mv) for sid, mv in filters]
+                    time.sleep(0.55)
+                    req2 = urllib.request.Request(
+                        f"http://127.0.0.1:{self.trade_port}/search_raw",
+                        data=json.dumps(build_trade_query(item, relaxed)).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req2, timeout=12) as r2:
+                        res2 = json.loads(r2.read().decode("utf-8"))
+                    if not res2.get("error") and (res2.get("prices") or []):
+                        prices = res2.get("prices") or []
+                        total = int(res2.get("total", 0) or 0)
+                        used_relaxed = True
                 if not prices:
                     self.root.after(0, lambda: callback("Brak ofert (0 wyników) — odznacz część perków.", "", False))
                     return
@@ -2298,7 +2468,8 @@ class PoE2HelperApp:
                     dval = self.market.trade_price_to_div(float(p["amount"]), str(p["currency"]))
                     lines.append(f"#{idx}: {p['amount']} {p['currency']}  (≈ {self.market.format_price(dval)})")
                 best_d = self.market.trade_price_to_div(float(valid_prices[0]["amount"]), str(valid_prices[0]["currency"]))
-                summary = f"💰 Najniższa cena: {self.market.format_price(best_d)}  ({total} ofert)"
+                pfx = "[-10% wymagania] " if used_relaxed else ""
+                summary = f"{pfx}💰 Najniższa cena: {self.market.format_price(best_d)}  ({total} ofert)"
                 self.root.after(0, lambda: callback(summary, "\n".join(lines), True))
             except Exception as e:
                 self.root.after(0, lambda err=str(e): callback(f"Błąd zapytania: {err}", "", False))
@@ -2306,10 +2477,157 @@ class PoE2HelperApp:
         threading.Thread(target=worker, daemon=True).start()
 
     def _open_stash_scanner(self) -> None:
+        if self._is_module_enabled("stash"):
+            self._switch_tab("stash")
+            self.root.focus_force()
+            return
         if getattr(self, "_stash_win", None) and self._stash_win.winfo_exists():
             self._stash_win.focus_force()
             return
         self._stash_win = StashScannerWindow(self)
+
+    def _start_stash_scan_from_tab(self) -> None:
+        if getattr(self, "scanning_stash", False):
+            return
+        try:
+            cnt = max(1, min(30, int(self.var_stash_tabs.get().strip() or "1")))
+        except Exception:
+            cnt = 1
+        if hasattr(self, "btn_stash_start"):
+            self.btn_stash_start.configure(state="disabled", text="⏳ Skanowanie... (Esc przerywa)")
+        self._start_stash_scan(
+            tabs_count=cnt,
+            skip_gems=bool(self.var_stash_skip_gems.get()),
+            skip_currency=bool(self.var_stash_skip_cur.get()),
+            use_trade=bool(self.var_stash_use_trade.get()),
+            on_progress=self._on_stash_tab_progress,
+            on_done=self._on_stash_tab_done,
+        )
+
+    def _on_stash_tab_progress(self, msg: str) -> None:
+        if hasattr(self, "lbl_stash_status"):
+            self.lbl_stash_status.configure(text=msg, text_color=THEME["TIER_S"])
+
+    def _on_stash_tab_done(self, total_str: str, lines: list[str]) -> None:
+        if hasattr(self, "btn_stash_start"):
+            self.btn_stash_start.configure(state="normal", text="▶ Skanuj otwarty Stash (F7 / Esc)")
+        if hasattr(self, "lbl_stash_status"):
+            self.lbl_stash_status.configure(text=total_str, text_color=THEME["TIER_A"])
+        if hasattr(self, "stash_list_box"):
+            self.stash_list_box.configure(state="normal")
+            self.stash_list_box.delete("1.0", "end")
+            self.stash_list_box.insert("end", "\n".join(lines) if lines else "Nie znaleziono wycenionych pozycji.")
+            self.stash_list_box.configure(state="disabled")
+
+    def _select_inv_area(self) -> None:
+        RegionSelector(self.root, "Zaznacz siatkę Ekwipunku (12×5 slotów, bez wyposażenia)", self._on_inv_selected)
+
+    def _on_inv_selected(self, bbox: tuple[int, int, int, int]) -> None:
+        self.cfg["inv_bbox"] = list(bbox)
+        self._save_config()
+        self._log(f"[Stash/EQ] Ustawiono obszar Ekwipunku: {bbox}")
+
+    def _get_inv_excluded_set(self) -> set[tuple[int, int]]:
+        raw = self.cfg.get("inv_excluded_slots") or []
+        out: set[tuple[int, int]] = set()
+        for pair in raw:
+            if isinstance(pair, (list, tuple)) and len(pair) == 2:
+                out.add((int(pair[0]), int(pair[1])))
+        return out
+
+    def _refresh_inv_grid(self) -> None:
+        excl = self._get_inv_excluded_set()
+        for (c, r), btn in getattr(self, "_inv_slot_btns", {}).items():
+            if (c, r) in excl:
+                btn.configure(bg=THEME["BTN_DANGER"], fg=THEME["TEXT_MAIN"], text="✕", activebackground=THEME["BTN_DANGER_HOVER"])
+            else:
+                btn.configure(bg=THEME["BG_CARD"], fg=THEME["TEXT_MUTED"], text="", activebackground=THEME["BG_HOVER"])
+        if hasattr(self, "lbl_inv_status"):
+            hk = str(self.cfg.get("inv_dump_hotkey", "F6"))
+            self.lbl_inv_status.configure(
+                text=f"Wykluczone sloty: {len(excl)} • Otwórz Stash i naciśnij {hk}",
+                text_color=THEME["TEXT_MUTED"],
+            )
+
+    def _toggle_inv_excluded(self, col: int, row: int) -> None:
+        excl = self._get_inv_excluded_set()
+        if (col, row) in excl:
+            excl.remove((col, row))
+        else:
+            excl.add((col, row))
+        self.cfg["inv_excluded_slots"] = [list(p) for p in sorted(excl)]
+        self._save_config()
+        self._refresh_inv_grid()
+
+    def _clear_inv_excluded(self) -> None:
+        self.cfg["inv_excluded_slots"] = []
+        self._save_config()
+        self._refresh_inv_grid()
+
+    def _trigger_inv_dump(self) -> None:
+        if getattr(self, "dumping_inv", False) or getattr(self, "scanning_stash", False):
+            return
+        self.dumping_inv = True
+        bbox = tuple(self.cfg.get("inv_bbox") or [int(self.sw * 0.655), int(self.sh * 0.54), int(self.sw * 0.985), int(self.sh * 0.79)])
+        excl = self._get_inv_excluded_set()
+
+        def worker():
+            u32 = ctypes.windll.user32
+            ctrl_down = False
+            try:
+                if not is_poe2_foreground():
+                    focus_poe2_window()
+                    if self._closing_event.wait(0.25):
+                        return
+                for _sec in range(20):
+                    if self._closing_event.is_set() or (u32.GetAsyncKeyState(0x1B) & 0x8000):
+                        return
+                    if is_poe2_foreground():
+                        break
+                    if self._closing_event.wait(0.1):
+                        return
+                if not is_poe2_foreground():
+                    return
+
+                grab = ImageGrab.grab(bbox=bbox, all_screens=True).convert("RGB")
+                pts = compute_inventory_dump_points(grab, bbox, excl)
+                if not pts:
+                    self.root.after(0, lambda: self.lbl_inv_status.configure(
+                        text="Brak przedmiotów do zrzucenia (poza wykluczonymi).", text_color=THEME["ACCENT_GOLD"]
+                    ) if hasattr(self, "lbl_inv_status") else None)
+                    return
+
+                self.root.after(0, lambda n=len(pts): self.lbl_inv_status.configure(
+                    text=f"⏳ Zrzucanie {n} slotów do Stasha (Esc przerywa)...", text_color=THEME["TIER_S"]
+                ) if hasattr(self, "lbl_inv_status") else None)
+
+                u32.keybd_event(0x11, 0, 0, 0)  # Ctrl down
+                ctrl_down = True
+                moved = 0
+                for _col, _row, cx, cy in pts:
+                    if self._closing_event.is_set() or (u32.GetAsyncKeyState(0x1B) & 0x8000) or not is_poe2_foreground():
+                        break
+                    u32.SetCursorPos(int(cx), int(cy))
+                    if self._closing_event.wait(0.018):
+                        break
+                    u32.mouse_event(0x0002, 0, 0, 0, 0)  # LMB down
+                    u32.mouse_event(0x0004, 0, 0, 0, 0)  # LMB up
+                    moved += 1
+                    if self._closing_event.wait(0.025):
+                        break
+
+                self.root.after(0, lambda m=moved, t=len(pts): self.lbl_inv_status.configure(
+                    text=f"✓ Przerzucono {m}/{t} slotów do Stasha.", text_color=THEME["TIER_A"]
+                ) if hasattr(self, "lbl_inv_status") else None)
+            finally:
+                if ctrl_down:
+                    try:
+                        u32.keybd_event(0x11, 0, 2, 0)  # Ctrl up
+                    except Exception:
+                        pass
+                self.dumping_inv = False
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _select_stash_area(self) -> None:
         RegionSelector(self.root, "Zaznacz samą siatkę Stasha (bez nagłówków zakładek)", self._on_stash_selected)
@@ -2391,6 +2709,23 @@ class PoE2HelperApp:
             if err_txt:
                 return None, None, "trade_err"
             prices = [p for p in (res.get("prices") or []) if isinstance(p, dict) and p.get("amount") is not None and p.get("currency")]
+            if not prices and rl != "unique" and any(mv is not None and mv > 0 for _sid, mv in filters):
+                relaxed = [(sid, round(mv * 0.9, 1) if (mv is not None and mv > 0) else mv) for sid, mv in filters]
+                if self._closing_event.wait(0.6):
+                    return None, None, "aborted"
+                req2 = urllib.request.Request(
+                    f"http://127.0.0.1:{self.trade_port}/search_raw",
+                    data=json.dumps(build_trade_query(item, relaxed)).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req2, timeout=10) as r2:
+                    res2 = json.loads(r2.read().decode("utf-8"))
+                err2 = str(res2.get("error", ""))
+                if "429" in err2:
+                    return None, None, "429_limit"
+                if not err2:
+                    prices = [p for p in (res2.get("prices") or []) if isinstance(p, dict) and p.get("amount") is not None and p.get("currency")]
             if not prices:
                 if sleep_on_ok > 0:
                     time.sleep(min(sleep_on_ok, 1.0))
@@ -2753,14 +3088,26 @@ class PoE2HelperApp:
             elif not ipressed:
                 self.item_hotkey_down = False
 
-            # F7 działa wyłącznie gdy otwarte jest okno Skanera Stasha
-            if getattr(self, "_stash_win", None) and self._stash_win.winfo_exists():
+            # F7: Skaner Stasha (gdy moduł stash aktywny i zakładka Stash lub gra na wierzchu)
+            if self._is_module_enabled("stash") and (self._current_tab == "stash" or is_poe2_foreground()):
                 f7 = bool(u32.GetAsyncKeyState(0x76) & 0x8000)
                 if f7 and not self.stash_hotkey_down:
                     self.stash_hotkey_down = True
-                    self._stash_win._start()
+                    self._start_stash_scan_from_tab()
                 elif not f7:
                     self.stash_hotkey_down = False
+
+            # Skrót zrzutu Ekwipunku -> Stash (domyślnie F6)
+            inv_spec = self.cfg.get("inv_dump_hotkey_spec")
+            if not (isinstance(inv_spec, list) and len(inv_spec) == 4 and int(inv_spec[0] or 0) > 0):
+                inv_spec = [0x75, False, False, False]
+            inv_pressed = self._is_spec_pressed(u32, inv_spec)
+            if self._is_module_enabled("stash") and is_poe2_foreground():
+                if inv_pressed and not self.inv_hotkey_down:
+                    self.inv_hotkey_down = True
+                    self._trigger_inv_dump()
+                elif not inv_pressed:
+                    self.inv_hotkey_down = False
         except Exception as e:
             self._log(f"[Skrót] Błąd pętli skrótów: {e}")
 

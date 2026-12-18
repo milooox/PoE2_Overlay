@@ -86,3 +86,47 @@ def parse_stash_clipboard(text: str, skip_gems: bool = True, skip_currency: bool
     if not name:
         return None
     return name, qty, item.item_class
+
+
+INV_COLS = 12
+INV_ROWS = 5
+
+
+def compute_inventory_dump_points(
+    grab: Image.Image,
+    bbox: tuple[int, int, int, int],
+    excluded: set[tuple[int, int]] | None = None,
+) -> list[tuple[int, int, int, int]]:
+    """
+    Sprawdza siatkę Ekwipunku (12x5) i zwraca listę zajętych, niewykluczonych slotów
+    jako (col, row, screen_cx, screen_cy) kolumnami od lewej do prawej.
+    """
+    arr = np.asarray(grab.convert("RGB"))
+    if arr.size == 0:
+        return []
+    h, w = arr.shape[:2]
+    hsv = cv2.cvtColor(arr, cv2.COLOR_RGB2HSV)
+    excl = excluded or set()
+    x1, y1, x2, y2 = bbox
+    cw = (x2 - x1) / float(INV_COLS)
+    ch = (y2 - y1) / float(INV_ROWS)
+    out: list[tuple[int, int, int, int]] = []
+    for col in range(INV_COLS):
+        for row in range(INV_ROWS):
+            if (col, row) in excl:
+                continue
+            ix1 = max(0, int(round((col + 0.16) * (w / float(INV_COLS)))))
+            ix2 = min(w, int(round((col + 0.84) * (w / float(INV_COLS)))))
+            iy1 = max(0, int(round((row + 0.16) * (h / float(INV_ROWS)))))
+            iy2 = min(h, int(round((row + 0.84) * (h / float(INV_ROWS)))))
+            if ix2 <= ix1 or iy2 <= iy1:
+                continue
+            cell_hsv = hsv[iy1:iy2, ix1:ix2]
+            v = cell_hsv[:, :, 2]
+            s = cell_hsv[:, :, 1]
+            bright_px = int(np.count_nonzero((v > 70) | ((s > 75) & (v > 48))))
+            if bright_px >= 12 or float(v.mean()) > 28.0:
+                cx = int(round(x1 + (col + 0.5) * cw))
+                cy = int(round(y1 + (row + 0.5) * ch))
+                out.append((col, row, cx, cy))
+    return out

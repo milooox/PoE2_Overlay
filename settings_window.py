@@ -198,6 +198,7 @@ class SettingsWindow(ctk.CTkToplevel):
 
         _hk_row("Skaner Ekspedycji:", str(self.app.cfg.get("exp_hotkey", "F8")), "exp")
         _hk_row("Wycena przedmiotu pod kursorem:", str(self.app.cfg.get("item_hotkey", "Alt + F")), "item")
+        _hk_row("Zrzut Ekwipunku → Stash:", str(self.app.cfg.get("inv_dump_hotkey", "F6")), "inv")
 
         ctk.CTkLabel(
             parent,

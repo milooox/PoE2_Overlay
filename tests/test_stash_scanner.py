@@ -7,7 +7,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from stash_scanner import detect_occupied_points, parse_stash_clipboard
+from stash_scanner import compute_inventory_dump_points, detect_occupied_points, parse_stash_clipboard
 
 
 class TestStashScanner(unittest.TestCase):
@@ -59,6 +59,18 @@ Stack Size: 3/10"""
         d.rectangle([220, 260, 228, 274], fill=(75, 75, 75))
         pts = detect_occupied_points(img, (0, 0, 500, 500))
         self.assertEqual(len(pts), 2)
+
+    def test_compute_inventory_dump_points_skips_excluded_and_empty(self) -> None:
+        from PIL import ImageDraw
+        img = Image.new("RGB", (600, 250), (12, 12, 14))
+        d = ImageDraw.Draw(img)
+        # Slot (0, 0) i (11, 4) i (5, 2) mają jasne itemy; (0, 0) jest wykluczony
+        d.rectangle([15, 15, 35, 35], fill=(180, 120, 60))
+        d.rectangle([565, 215, 585, 235], fill=(180, 120, 60))
+        d.rectangle([265, 115, 285, 135], fill=(180, 120, 60))
+        pts = compute_inventory_dump_points(img, (100, 200, 700, 450), excluded={(0, 0)})
+        coords = [(c, r) for c, r, _x, _y in pts]
+        self.assertEqual(coords, [(5, 2), (11, 4)])
 
 
 if __name__ == "__main__":

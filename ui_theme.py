@@ -25,6 +25,7 @@ THEME = {
 MODULE_DEFS = [
     ("frenzy", "🎯 Frenzy", "Frenzy Charge + Myszka PoE 2"),
     ("exp", "🧭 Ekspedycja", "Ekspedycja & PoE Trade"),
+    ("stash", "📦 Stash", "Skaner Stasha + Zrzut EQ"),
     ("filters", "🎛️ Filtry", "Filtry kasynowe PoE 2"),
     ("camp", "🗺️ Kampania", "Kampania (poe2way + Client.txt)"),
 ]
