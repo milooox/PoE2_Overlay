@@ -19,6 +19,8 @@ import customtkinter as ctk
 from PIL import Image, ImageDraw, ImageGrab, ImageTk
 import numpy as np
 
+from campaign_guide import ACT_LABELS, CampaignGuide
+from client_log_watcher import ClientLogWatcher, find_default_client_txt
 from filters_manager import AVAILABLE_FILTERS, FiltersManager
 from market_prices import EXPEDITION_RUNE_TIERS, MarketDatabase
 from mouse_helper import MouseScrollClicker
@@ -159,6 +161,12 @@ class PoE2HelperApp:
         self.rune_templates = self.rune_scanner.templates
         self.filters_mgr = FiltersManager(self.app_dir)
         self.mouse_clicker = MouseScrollClicker()
+        self.campaign = CampaignGuide(
+            self._asset_path("campaign_guide.json"),
+            act_id=str(self.cfg.get("camp_act", "1")),
+            step_idx=int(self.cfg.get("camp_step", 0)),
+        )
+        self.log_watcher = ClientLogWatcher(self.cfg.get("client_txt_path") or None)
 
         # Moduł Ekspedycji & Rynku + Trade Bridge
         self.market = MarketDatabase()
@@ -190,7 +198,9 @@ class PoE2HelperApp:
         self._build_ui()
         self._build_overlay_window()
         self._build_exp_overlay_window()
+        self._build_campaign_overlay()
         self._apply_mouse_settings()
+        self.root.after(450, self._poll_client_log)
 
         self._log(f"Start: ekran {self.sw}x{self.sh}, wzorce run={len(self.rune_templates)}")
         self._refresh_market_async()
@@ -216,6 +226,13 @@ class PoE2HelperApp:
             "exp_overlay_sec": 8,
             "exp_pin": False,
             "rune_threshold": 0.62,
+            "camp_act": "1",
+            "camp_step": 0,
+            "camp_overlay": False,
+            "camp_auto_log": True,
+            "camp_x": 20,
+            "camp_y": 240,
+            "client_txt_path": "",
         }
 
     def _load_config(self) -> dict:
@@ -330,20 +347,26 @@ class PoE2HelperApp:
 
         nav = ctk.CTkFrame(header, fg_color="transparent")
         nav.pack(side="right", padx=10, pady=8)
+        self.btn_nav_camp = ctk.CTkButton(
+            nav, text="🗺️ Kampania", width=105, height=32, corner_radius=10,
+            fg_color="#181c26", hover_color="#232a38", border_width=1, border_color="#464d5e",
+            font=("Segoe UI", 11, "bold"), command=lambda: self._switch_tab("camp"),
+        )
+        self.btn_nav_camp.pack(side="right", padx=(6, 0))
         self.btn_nav_filters = ctk.CTkButton(
-            nav, text="🎛️ Filtry", width=95, height=32, corner_radius=10,
+            nav, text="🎛️ Filtry", width=90, height=32, corner_radius=10,
             fg_color="#181c26", hover_color="#232a38", border_width=1, border_color="#464d5e",
             font=("Segoe UI", 11, "bold"), command=lambda: self._switch_tab("filters"),
         )
         self.btn_nav_filters.pack(side="right", padx=(6, 0))
         self.btn_nav_exp = ctk.CTkButton(
-            nav, text="🧭 Ekspedycja & PoE Trade", width=175, height=32, corner_radius=10,
+            nav, text="🧭 Ekspedycja", width=120, height=32, corner_radius=10,
             fg_color="#181c26", hover_color="#232a38", border_width=1, border_color="#464d5e",
             font=("Segoe UI", 11, "bold"), command=lambda: self._switch_tab("exp"),
         )
         self.btn_nav_exp.pack(side="right", padx=(6, 0))
         self.btn_nav_frenzy = ctk.CTkButton(
-            nav, text="🎯 Frenzy Overlay", width=135, height=32, corner_radius=10,
+            nav, text="🎯 Frenzy", width=100, height=32, corner_radius=10,
             fg_color="#143d29", hover_color="#1b5438", border_width=1, border_color="#2ecc71",
             font=("Segoe UI", 11, "bold"), command=lambda: self._switch_tab("frenzy"),
         )
@@ -355,10 +378,12 @@ class PoE2HelperApp:
         self.tab_frenzy = ctk.CTkFrame(self.content_area, fg_color="transparent")
         self.tab_exp = ctk.CTkFrame(self.content_area, fg_color="transparent")
         self.tab_filters = ctk.CTkFrame(self.content_area, fg_color="transparent")
+        self.tab_camp = ctk.CTkFrame(self.content_area, fg_color="transparent")
 
         self._build_frenzy_tab()
         self._build_expedition_tab()
         self._build_filters_tab()
+        self._build_campaign_tab()
         self._switch_tab("frenzy")
 
         footer = ctk.CTkFrame(self.root, fg_color="transparent")
@@ -396,7 +421,8 @@ class PoE2HelperApp:
         self.tab_frenzy.pack_forget()
         self.tab_exp.pack_forget()
         self.tab_filters.pack_forget()
-        for btn in (self.btn_nav_frenzy, self.btn_nav_exp, self.btn_nav_filters):
+        self.tab_camp.pack_forget()
+        for btn in (self.btn_nav_frenzy, self.btn_nav_exp, self.btn_nav_filters, self.btn_nav_camp):
             btn.configure(fg_color="#181c26", border_color="#464d5e", text_color="#b8bec9")
         if which == "frenzy":
             self.tab_frenzy.pack(fill="both", expand=True)
@@ -404,9 +430,12 @@ class PoE2HelperApp:
         elif which == "exp":
             self.tab_exp.pack(fill="both", expand=True)
             self.btn_nav_exp.configure(fg_color="#143d29", border_color="#2ecc71", text_color="white")
-        else:
+        elif which == "filters":
             self.tab_filters.pack(fill="both", expand=True)
             self.btn_nav_filters.configure(fg_color="#143d29", border_color="#2ecc71", text_color="white")
+        else:
+            self.tab_camp.pack(fill="both", expand=True)
+            self.btn_nav_camp.configure(fg_color="#143d29", border_color="#2ecc71", text_color="white")
 
     def _toggle_logs_drawer(self) -> None:
         self.logs_visible = not self.logs_visible
@@ -805,6 +834,225 @@ class PoE2HelperApp:
         self.lbl_filter_status.configure(text=msg, text_color="#2ecc71" if ok else "#e74c3c")
         if ok:
             self._log(f"[Filtry] {msg}")
+
+    # ==================== ZAKŁADKA KAMPANIA (poe2way + Client.txt) ====================
+    def _build_campaign_tab(self) -> None:
+        f_log = self._make_card(self.tab_camp, "📜 Śledzenie stref z pliku Client.txt (nieinwazyjne)")
+        f_log.pack(fill="x", pady=(4, 8))
+        lrow = ctk.CTkFrame(f_log, fg_color="transparent")
+        lrow.pack(fill="x", padx=14, pady=(0, 8))
+        cur_p = self.log_watcher.path or "Nie wykryto automatycznie — wskaż Client.txt"
+        self.lbl_client_txt = ctk.CTkLabel(lrow, text=cur_p, text_color="#a3e4d7", font=("Consolas", 10), anchor="w")
+        self.lbl_client_txt.pack(side="left", fill="x", expand=True)
+        ctk.CTkButton(
+            lrow, text="📁 Wskaż Client.txt", width=130, height=28, corner_radius=8,
+            fg_color="#1b202c", hover_color="#2a3142", border_width=1, border_color="#8a6d3b",
+            command=self._choose_client_txt,
+        ).pack(side="right")
+
+        crow = ctk.CTkFrame(f_log, fg_color="transparent")
+        crow.pack(fill="x", padx=14, pady=(0, 10))
+        self.var_camp_auto = tk.BooleanVar(value=bool(self.cfg.get("camp_auto_log", True)))
+        ctk.CTkCheckBox(
+            crow, text="Automatycznie przeskakuj do strefy po wejściu w grze",
+            variable=self.var_camp_auto, fg_color="#2ecc71", border_color="#8a6d3b",
+            command=self._on_camp_setting_changed,
+        ).pack(side="left")
+
+        self.btn_camp_ov = ctk.CTkButton(
+            crow, text="👁️ Pokaż nakładkę kampanii", width=185, height=30, corner_radius=8,
+            fg_color="#143d29", hover_color="#1b5438", border_width=1, border_color="#2ecc71",
+            font=("Segoe UI", 11, "bold"), command=self._toggle_campaign_overlay,
+        )
+        self.btn_camp_ov.pack(side="right")
+
+        f_step = self._make_card(self.tab_camp, "🧭 Aktualny krok kampanii (poe2way.com)")
+        f_step.pack(fill="both", expand=True, pady=(0, 4))
+        sbar = ctk.CTkFrame(f_step, fg_color="transparent")
+        sbar.pack(fill="x", padx=14, pady=(0, 8))
+
+        act_vals = [ACT_LABELS.get(a, f"Akt {a}") for a in self.campaign.available_acts()]
+        cur_label = ACT_LABELS.get(self.campaign.act_id, f"Akt {self.campaign.act_id}")
+        self.var_camp_act = tk.StringVar(value=cur_label)
+        self._camp_label_to_id = {ACT_LABELS.get(a, f"Akt {a}"): a for a in self.campaign.available_acts()}
+        ctk.CTkOptionMenu(
+            sbar, values=act_vals, variable=self.var_camp_act, width=155, height=28,
+            fg_color="#1b202c", button_color="#8a6d3b", command=self._on_camp_act_selected,
+        ).pack(side="left")
+
+        ctk.CTkButton(
+            sbar, text="◀ Poprzedni", width=100, height=28, corner_radius=8,
+            fg_color="#1b202c", hover_color="#2a3142", border_width=1, border_color="#464d5e",
+            command=self._camp_prev,
+        ).pack(side="left", padx=(10, 6))
+        ctk.CTkButton(
+            sbar, text="Następny ▶", width=100, height=28, corner_radius=8,
+            fg_color="#1b202c", hover_color="#2a3142", border_width=1, border_color="#8a6d3b",
+            command=self._camp_next,
+        ).pack(side="left")
+
+        self.lbl_camp_area = ctk.CTkLabel(sbar, text="", font=("Segoe UI", 12, "bold"), text_color="#f1c40f")
+        self.lbl_camp_area.pack(side="right")
+
+        self.txt_camp_body = ctk.CTkTextbox(
+            f_step, height=180, fg_color="#0e1118", text_color="#e6e6e6",
+            font=("Segoe UI", 11), corner_radius=8, border_width=1, border_color="#262b38",
+            wrap="word", state="disabled",
+        )
+        self.txt_camp_body.pack(fill="both", expand=True, padx=14, pady=(0, 12))
+
+    def _build_campaign_overlay(self) -> None:
+        self.camp_ov = tk.Toplevel(self.root)
+        self.camp_ov.overrideredirect(True)
+        self.camp_ov.attributes("-topmost", True)
+        self.camp_ov.attributes("-alpha", 0.88)
+        self.camp_ov.configure(bg="#11141c", highlightbackground="#d4af37", highlightthickness=1)
+        x = int(self.cfg.get("camp_x", 20))
+        y = int(self.cfg.get("camp_y", 240))
+        self.camp_ov.geometry(f"390x150+{x}+{y}")
+
+        top = tk.Frame(self.camp_ov, bg="#191e2a")
+        top.pack(fill="x")
+        self.lbl_camp_ov_title = tk.Label(
+            top, text="Akt 1 — Clearfell", bg="#191e2a", fg="#f1c40f",
+            font=("Segoe UI", 10, "bold"), anchor="w", padx=8, pady=3,
+        )
+        self.lbl_camp_ov_title.pack(side="left", fill="x", expand=True)
+
+        tk.Button(top, text="◀", bg="#191e2a", fg="#d4af37", bd=0, padx=6, command=self._camp_prev).pack(side="left")
+        tk.Button(top, text="▶", bg="#191e2a", fg="#d4af37", bd=0, padx=6, command=self._camp_next).pack(side="left")
+        tk.Button(top, text="✕", bg="#191e2a", fg="#e74c3c", bd=0, padx=6, command=self._hide_campaign_overlay).pack(side="left")
+
+        self.lbl_camp_ov_body = tk.Label(
+            self.camp_ov, text="", bg="#11141c", fg="#e6e6e6",
+            font=("Segoe UI", 9), justify="left", anchor="nw", wraplength=374, padx=8, pady=6,
+        )
+        self.lbl_camp_ov_body.pack(fill="both", expand=True)
+
+        def start_drag(ev):
+            self._camp_drag = (ev.x, ev.y)
+
+        def on_drag(ev):
+            dx = ev.x - getattr(self, "_camp_drag", (0, 0))[0]
+            dy = ev.y - getattr(self, "_camp_drag", (0, 0))[1]
+            nx = self.camp_ov.winfo_x() + dx
+            ny = self.camp_ov.winfo_y() + dy
+            self.camp_ov.geometry(f"+{nx}+{ny}")
+            self.cfg["camp_x"], self.cfg["camp_y"] = nx, ny
+
+        def end_drag(_ev):
+            self._save_config()
+
+        for w in (top, self.lbl_camp_ov_title):
+            w.bind("<Button-1>", start_drag)
+            w.bind("<B1-Motion>", on_drag)
+            w.bind("<ButtonRelease-1>", end_drag)
+
+        self._refresh_campaign_ui()
+        if not self.cfg.get("camp_overlay", False):
+            self.camp_ov.withdraw()
+        else:
+            self.btn_camp_ov.configure(text="🙈 Ukryj nakładkę kampanii", fg_color="#6b2020", border_color="#e74c3c")
+
+    def _refresh_campaign_ui(self) -> None:
+        st = self.campaign.current_step()
+        act_lbl = ACT_LABELS.get(self.campaign.act_id, f"Akt {self.campaign.act_id}")
+        if hasattr(self, "var_camp_act"):
+            self.var_camp_act.set(act_lbl)
+        if not st:
+            return
+        total = len(self.campaign.current_steps())
+        hdr = f"{act_lbl} ({self.campaign.step_idx + 1}/{total}): {st['area']}"
+        if hasattr(self, "lbl_camp_area"):
+            self.lbl_camp_area.configure(text=hdr)
+        parts = [f"Cel: {st['purpose']}"]
+        if st.get("rewards"):
+            parts.append(f"Nagroda: {st['rewards']}")
+        if st.get("notes"):
+            parts.append(f"Uwagi:\n{st['notes']}")
+        body = "\n\n".join(parts)
+        if hasattr(self, "txt_camp_body"):
+            self.txt_camp_body.configure(state="normal")
+            self.txt_camp_body.delete("1.0", "end")
+            self.txt_camp_body.insert("1.0", body)
+            self.txt_camp_body.configure(state="disabled")
+        if hasattr(self, "lbl_camp_ov_title"):
+            self.lbl_camp_ov_title.configure(text=hdr)
+            ov_txt = st["purpose"]
+            if st.get("rewards"):
+                ov_txt += f"\n★ {st['rewards']}"
+            self.lbl_camp_ov_body.configure(text=ov_txt)
+
+    def _on_camp_act_selected(self, label: str) -> None:
+        aid = self._camp_label_to_id.get(label, "1")
+        self.campaign.set_act(aid, 0)
+        self.cfg["camp_act"] = self.campaign.act_id
+        self.cfg["camp_step"] = self.campaign.step_idx
+        self._save_config()
+        self._refresh_campaign_ui()
+
+    def _camp_prev(self) -> None:
+        self.campaign.prev_step()
+        self.cfg["camp_act"] = self.campaign.act_id
+        self.cfg["camp_step"] = self.campaign.step_idx
+        self._save_config()
+        self._refresh_campaign_ui()
+
+    def _camp_next(self) -> None:
+        self.campaign.next_step()
+        self.cfg["camp_act"] = self.campaign.act_id
+        self.cfg["camp_step"] = self.campaign.step_idx
+        self._save_config()
+        self._refresh_campaign_ui()
+
+    def _toggle_campaign_overlay(self) -> None:
+        vis = not bool(self.cfg.get("camp_overlay", False))
+        self.cfg["camp_overlay"] = vis
+        self._save_config()
+        if vis:
+            self.camp_ov.deiconify()
+            self.btn_camp_ov.configure(text="🙈 Ukryj nakładkę kampanii", fg_color="#6b2020", border_color="#e74c3c")
+        else:
+            self.camp_ov.withdraw()
+            self.btn_camp_ov.configure(text="👁️ Pokaż nakładkę kampanii", fg_color="#143d29", border_color="#2ecc71")
+
+    def _hide_campaign_overlay(self) -> None:
+        self.cfg["camp_overlay"] = False
+        self._save_config()
+        self.camp_ov.withdraw()
+        if hasattr(self, "btn_camp_ov"):
+            self.btn_camp_ov.configure(text="👁️ Pokaż nakładkę kampanii", fg_color="#143d29", border_color="#2ecc71")
+
+    def _choose_client_txt(self) -> None:
+        from tkinter import filedialog
+        chosen = filedialog.askopenfilename(title="Wybierz plik Client.txt z folderu PoE 2", filetypes=[("Log PoE 2", "Client.txt"), ("Wszystkie pliki", "*.*")])
+        if chosen:
+            self.cfg["client_txt_path"] = chosen
+            self._save_config()
+            self.log_watcher.set_path(chosen)
+            self.lbl_client_txt.configure(text=chosen)
+            self._log(f"[Kampania] Ustawiono Client.txt: {chosen}")
+
+    def _on_camp_setting_changed(self) -> None:
+        self.cfg["camp_auto_log"] = bool(self.var_camp_auto.get())
+        self._save_config()
+
+    def _poll_client_log(self) -> None:
+        try:
+            if self.cfg.get("camp_auto_log", True):
+                for kind, val in self.log_watcher.poll_events():
+                    if kind == "area":
+                        st = self.campaign.on_area_entered(val)
+                        if st:
+                            self.cfg["camp_act"] = self.campaign.act_id
+                            self.cfg["camp_step"] = self.campaign.step_idx
+                            self._save_config()
+                            self._refresh_campaign_ui()
+                            self._log(f"[Kampania] Strefa '{val}' -> {st['area']}")
+        except Exception:
+            pass
+        if getattr(self, "hotkeys_active", False):
+            self.root.after(450, self._poll_client_log)
 
     def _add_slider(self, parent, label_text: str, var, frm: float, to: float, res: float, compact: bool = False, fmt=None) -> None:
         fr = ctk.CTkFrame(parent, fg_color="transparent")
@@ -1671,7 +1919,7 @@ class PoE2HelperApp:
                 self.trade_proc.terminate()
             except Exception:
                 pass
-        for w in (self.overlay, self.exp_ov):
+        for w in (self.overlay, self.exp_ov, self.camp_ov):
             try:
                 w.destroy()
             except Exception:
