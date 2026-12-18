@@ -32,10 +32,15 @@ from item_price_checker import StatDatabase, build_trade_query, parse_poe2_clipb
 from ui_theme import THEME, MODULE_DEFS, enable_dark_titlebar, make_glass_card_image
 import updater
 
-APP_VERSION = "1.0.8"
+APP_VERSION = "1.0.9"
 DEFAULT_GITHUB_REPO = "milooox/PoE2_Overlay"
 
 RELEASE_NOTES_V105 = [
+    ("📦 Skaner Stasha (v1.0.9)", [
+        "Kolorowe ramki na żywo podczas skanowania Stasha (zielony = wyceniono, pomarańczowy = kolejka 429, czerwony = pominięto).",
+        "Bezpieczne i natychmiastowe zamykanie aplikacji w trakcie skanu i kolejki 429.",
+        "Lokalny zapis zrzutów ekranu Stasha (raw + z ramkami) w trybie diagnostycznym.",
+    ]),
     ("💎 Ekspedycja, Alloye i szybkość skanowania", [
         "Naprawiono wycenę Alloyów (Swift, Expansive, Mystic, Prismatic, Cyclonic, Runic) oraz Soul Cores z poe.ninja.",
         "Przyspieszono skanowanie run (prekomputacja wzorców + rozgrzewanie OCR w tle).",
@@ -163,7 +168,7 @@ class PoE2HelperApp:
     def __init__(self) -> None:
         enable_dpi_awareness()
         self.app_dir = get_app_dir()
-        self.local_debug = (not getattr(sys, "frozen", False)) and os.path.exists(os.path.join(self.app_dir, ".local_debug"))
+        self.local_debug = os.path.exists(os.path.join(self.app_dir, ".local_debug"))
         self.config_path = os.path.join(self.app_dir, "config.json")
         self.custom_tpl_path = os.path.join(self.app_dir, "custom_frenzy.png")
         self.runes_dir = os.path.join(self.app_dir, "runes")
@@ -2510,6 +2515,7 @@ class PoE2HelperApp:
                     _safe_ui(lambda ti=t_idx + 1, n=len(pts): on_progress(f"Zakładka {ti}/{tabs_count}: wykryto {n} slotów..."))
                     seen_nonstackable: set[str] = set()
                     prev_raw = ""
+                    slot_results: list[tuple[int, int, str]] = []
                     for s_idx, (cx, cy) in enumerate(pts):
                         if self._closing_event.is_set() or (u32.GetAsyncKeyState(0x1B) & 0x8000) or not is_poe2_foreground():
                             aborted = True
@@ -2527,17 +2533,20 @@ class PoE2HelperApp:
                             break
                         raw = self._read_clipboard_sync()
                         if not raw or raw == prev_raw:
+                            slot_results.append((cx, cy, "#888888"))
                             continue
                         prev_raw = raw
                         # Nie skanuj 2 razy wieloslotowych itemów (np. broń 2x4, zbroja 2x3)
                         if "Stack Size:" not in raw:
                             if raw in seen_nonstackable:
+                                slot_results.append((cx, cy, "#888888"))
                                 continue
                             seen_nonstackable.add(raw)
 
                         parsed = parse_stash_clipboard(raw, skip_gems=skip_gems, skip_currency=skip_currency)
                         slot_tag = f"slot_{t_idx}_{s_idx}"
                         if not parsed:
+                            slot_results.append((cx, cy, "#E74C3C"))
                             _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#E74C3C", tg))
                             continue
                         name, qty, _ic = parsed
@@ -2546,6 +2555,7 @@ class PoE2HelperApp:
                             entry = totals.setdefault(name, {"qty": 0, "div": 0.0})
                             entry["qty"] += qty
                             entry["div"] += float(info["total_div"])
+                            slot_results.append((cx, cy, "#2ECC71"))
                             _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#2ECC71", tg))
                         elif use_trade:
                             dval, _pstr, rsn = self._price_stash_item_on_trade(raw, trade_alive)
@@ -2553,20 +2563,44 @@ class PoE2HelperApp:
                                 entry = totals.setdefault(f"{name} [Trade]", {"qty": 0, "div": 0.0})
                                 entry["qty"] += qty
                                 entry["div"] += dval * qty
+                                slot_results.append((cx, cy, "#2ECC71"))
                                 _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#2ECC71", tg))
                             else:
                                 reasons[rsn] = reasons.get(rsn, 0) + 1
                                 unpriced.append(name)
                                 if rsn == "429_limit":
+                                    slot_results.append((cx, cy, "#F39C12"))
                                     _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#F39C12", tg))
                                     retry_queue.append({"name": name, "qty": qty, "raw": raw, "tag": slot_tag, "tab": t_idx})
                                 else:
+                                    slot_results.append((cx, cy, "#E74C3C"))
                                     _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#E74C3C", tg))
                         else:
                             unpriced.append(name)
+                            slot_results.append((cx, cy, "#E74C3C"))
                             _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#E74C3C", tg))
                         if (s_idx + 1) % 5 == 0:
                             _safe_ui(lambda ti=t_idx + 1, si=s_idx + 1, n=len(pts): on_progress(f"Zakładka {ti}/{tabs_count} • Slot {si}/{n}"))
+                    if self.local_debug:
+                        try:
+                            from PIL import ImageDraw
+                            sdir = os.path.join(self.app_dir, "scan_logs")
+                            os.makedirs(sdir, exist_ok=True)
+                            ts = time.strftime("%Y%m%d_%H%M%S")
+                            grab.save(os.path.join(sdir, f"stash_tab{t_idx+1}_{ts}.png"))
+                            annot = grab.copy()
+                            draw = ImageDraw.Draw(annot)
+                            bx1, by1, bx2, by2 = bbox
+                            slot_r = max(12, int((bx2 - bx1) / 30))
+                            for sx, sy, scol in slot_results:
+                                lx, ly = sx - bx1, sy - by1
+                                draw.rectangle([lx - slot_r, ly - slot_r, lx + slot_r, ly + slot_r], outline=scol, width=2)
+                                draw.ellipse([lx - 2, ly - 2, lx + 2, ly + 2], fill=scol)
+                            annot.save(os.path.join(sdir, f"stash_tab{t_idx+1}_{ts}_annot.png"))
+                            with open(os.path.join(sdir, "scan_debug.log"), "a", encoding="utf-8") as lf:
+                                lf.write(f"[STASH {ts}] tab={t_idx+1} bbox={bbox} detected={len(pts)} processed={len(slot_results)}\n")
+                        except Exception:
+                            pass
                     if aborted or t_idx + 1 >= tabs_count:
                         break
                     u32.keybd_event(0x27, 0, 0, 0)
