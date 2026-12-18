@@ -23,7 +23,7 @@ from campaign_guide import ACT_LABELS, CampaignGuide
 from client_log_watcher import ClientLogWatcher, find_default_client_txt
 from filters_manager import AVAILABLE_FILTERS, FiltersManager
 from market_prices import EXPEDITION_RUNE_TIERS, MarketDatabase
-from mouse_helper import MouseScrollClicker, is_poe2_foreground
+from mouse_helper import MouseScrollClicker, focus_poe2_window, is_poe2_foreground
 from quest_ocr_tracker import QuestOcrTracker
 from rune_scanner import RuneScanner
 from settings_window import ChangelogWindow, ItemPriceWindow, SettingsWindow, StashScannerWindow
@@ -2342,6 +2342,9 @@ class PoE2HelperApp:
         def worker():
             try:
                 u32 = ctypes.windll.user32
+                if not is_poe2_foreground():
+                    focus_poe2_window()
+                    time.sleep(0.25)
                 for _sec in range(25):
                     if u32.GetAsyncKeyState(0x1B) & 0x8000:
                         self.root.after(0, lambda: on_done("Przerwano (Esc).", []))

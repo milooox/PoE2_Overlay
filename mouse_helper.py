@@ -74,6 +74,50 @@ def is_poe2_foreground() -> bool:
         return False
 
 
+def focus_poe2_window() -> bool:
+    """Przełącza fokus na okno Path of Exile 2 (jeśli jest otwarte)."""
+    try:
+        u32 = ctypes.windll.user32
+        k32 = ctypes.windll.kernel32
+        found = [0]
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def _enum_cb(hwnd, _lp):
+            if not u32.IsWindowVisible(hwnd):
+                return True
+            buf = ctypes.create_unicode_buffer(256)
+            u32.GetWindowTextW(hwnd, buf, 256)
+            title = buf.value or ""
+            pid = wintypes.DWORD(0)
+            u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            exe_name = ""
+            if pid.value:
+                hproc = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+                if hproc:
+                    try:
+                        pbuf = ctypes.create_unicode_buffer(512)
+                        psize = wintypes.DWORD(512)
+                        if k32.QueryFullProcessImageNameW(hproc, 0, pbuf, ctypes.byref(psize)):
+                            exe_name = os.path.basename(pbuf.value)
+                    finally:
+                        k32.CloseHandle(hproc)
+            if is_poe2_process_or_title(exe_name, title):
+                found[0] = hwnd
+                return False
+            return True
+
+        u32.EnumWindows(_enum_cb, 0)
+        if not found[0]:
+            return False
+        hwnd = found[0]
+        if u32.IsIconic(hwnd):
+            u32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        u32.SetForegroundWindow(hwnd)
+        return True
+    except Exception:
+        return False
+
+
 def send_mouse_click(button: str = "left") -> None:
     u32 = ctypes.windll.user32
     if button == "right":
