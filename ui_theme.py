@@ -1,12 +1,13 @@
 """Paleta kolorów i helpery stylów pod CustomTkinter (bez rgba / CSS)."""
 import ctypes
+from PIL import Image, ImageFilter
 
 THEME = {
     "BG_ROOT": "#0C0F11",
     "BG_CARD": "#161B22",
     "BG_INNER": "#1C222D",
     "BG_HOVER": "#252C3B",
-    "BORDER_SUBTLE": "#262D3B",
+    "BORDER_SUBTLE": "#2B3342",
     "ACCENT_GOLD": "#D4AF37",
     "BTN_PRIMARY": "#1E8E5A",
     "BTN_PRIMARY_HOVER": "#25A86B",
@@ -20,6 +21,24 @@ THEME = {
     "TIER_A": "#2ECC71",
     "TIER_B": "#4DA3FF",
 }
+
+MODULE_DEFS = [
+    ("frenzy", "🎯 Frenzy", "Frenzy Charge + Myszka PoE 2"),
+    ("exp", "🧭 Ekspedycja", "Ekspedycja & PoE Trade"),
+    ("filters", "🎛️ Filtry", "Filtry kasynowe PoE 2"),
+    ("camp", "🗺️ Kampania", "Kampania (poe2way + Client.txt)"),
+]
+
+
+def make_glass_card_image(bg_pil: Image.Image, x: int, y: int, w: int, h: int, tint=(14, 18, 26, 175)) -> tuple[Image.Image, str]:
+    """Tworzy półprzezroczystą (frosted glass) teksturę karty z wycinka tła i zwraca (PIL.Image, avg_hex)."""
+    crop = bg_pil.crop((x, y, x + w, y + h)).convert("RGBA")
+    blurred = crop.filter(ImageFilter.GaussianBlur(radius=6))
+    overlay = Image.new("RGBA", (w, h), tint)
+    glass = Image.alpha_composite(blurred, overlay).convert("RGB")
+    small = glass.resize((1, 1), Image.Resampling.BILINEAR)
+    r, g, b = small.getpixel((0, 0))
+    return glass, f"#{r:02X}{g:02X}{b:02X}"
 
 
 def enable_dark_titlebar(window) -> None:

@@ -1,6 +1,6 @@
 import tkinter as tk
 import customtkinter as ctk
-from ui_theme import THEME, enable_dark_titlebar
+from ui_theme import THEME, MODULE_DEFS, enable_dark_titlebar
 
 
 class SettingsWindow(ctk.CTkToplevel):
@@ -13,6 +13,10 @@ class SettingsWindow(ctk.CTkToplevel):
         self.geometry("620x470")
         self.resizable(False, False)
         self.configure(fg_color=THEME["BG_ROOT"])
+        try:
+            self.attributes("-alpha", 0.95)
+        except Exception:
+            pass
         enable_dark_titlebar(self)
         self.transient(app.root)
         self.grab_set()
@@ -77,7 +81,29 @@ class SettingsWindow(ctk.CTkToplevel):
         repo = self.app.cfg.get("github_repo", "milooox/PoE2_Overlay")
         ctk.CTkLabel(
             parent, text=f"Repozytorium: github.com/{repo}", font=("Consolas", 10), text_color=THEME["TEXT_MUTED"]
-        ).pack(anchor="w", padx=12)
+        ).pack(anchor="w", padx=12, pady=(0, 12))
+
+        ctk.CTkLabel(
+            parent, text="Aktywne moduły (widoczne w aplikacji i działające w tle)",
+            font=("Segoe UI", 12, "bold"), text_color=THEME["ACCENT_GOLD"],
+        ).pack(anchor="w", padx=12, pady=(4, 6))
+
+        self._mod_vars: dict[str, tk.BooleanVar] = {}
+        for mod_key, _tab_lbl, desc in MODULE_DEFS:
+            v = tk.BooleanVar(value=self.app._is_module_enabled(mod_key))
+            self._mod_vars[mod_key] = v
+            ctk.CTkSwitch(
+                parent, text=desc, variable=v,
+                progress_color=THEME["BTN_PRIMARY"], button_color=THEME["TEXT_MAIN"],
+                font=("Segoe UI", 11), text_color=THEME["TEXT_MAIN"],
+                command=self._on_modules_changed,
+            ).pack(anchor="w", padx=12, pady=3)
+
+    def _on_modules_changed(self) -> None:
+        mods = {k: bool(v.get()) for k, v in self._mod_vars.items()}
+        self.app.cfg["enabled_modules"] = mods
+        self.app._save_config()
+        self.app._apply_enabled_modules()
 
     def _build_frenzy(self, parent) -> None:
         ctk.CTkLabel(
