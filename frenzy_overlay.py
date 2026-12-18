@@ -31,6 +31,8 @@ from stash_scanner import (
     INV_COLS,
     INV_ROWS,
     compute_inventory_dump_points,
+    default_inv_bbox,
+    default_stash_bbox,
     detect_occupied_points,
     parse_stash_clipboard,
 )
@@ -299,7 +301,7 @@ class PoE2HelperApp:
             "camp_x": 20,
             "camp_y": 240,
             "client_txt_path": "",
-            "inv_bbox": [int(self.sw * 0.655), int(self.sh * 0.54), int(self.sw * 0.985), int(self.sh * 0.79)],
+            "inv_bbox": default_inv_bbox(self.sw, self.sh),
             "inv_excluded_slots": [],
             "inv_dump_hotkey": "F6",
             "inv_dump_hotkey_spec": [0x75, False, False, False],
@@ -2598,7 +2600,7 @@ class PoE2HelperApp:
         if getattr(self, "dumping_inv", False) or getattr(self, "scanning_stash", False):
             return
         self.dumping_inv = True
-        bbox = tuple(self.cfg.get("inv_bbox") or [int(self.sw * 0.655), int(self.sh * 0.54), int(self.sw * 0.985), int(self.sh * 0.79)])
+        bbox = tuple(self.cfg.get("inv_bbox") or default_inv_bbox(self.sw, self.sh))
         excl = self._get_inv_excluded_set()
 
         def worker():
@@ -2836,7 +2838,7 @@ class PoE2HelperApp:
         if self.scanning_stash:
             return
         self.scanning_stash = True
-        bbox = tuple(self.cfg.get("stash_bbox") or [int(self.sw * 0.01), int(self.sh * 0.13), int(self.sw * 0.34), int(self.sh * 0.70)])
+        bbox = tuple(self.cfg.get("stash_bbox") or default_stash_bbox(self.sw, self.sh))
         if self.local_debug:
             self.root.after(0, lambda: self._show_stash_overlay(bbox))
 
@@ -2961,8 +2963,10 @@ class PoE2HelperApp:
                                     if self.local_debug:
                                         _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#F39C12", tg))
                                     retry_queue.append({"name": name, "qty": qty, "raw": raw, "tag": slot_tag, "tab": t_idx})
+                                    _safe_ui(lambda nm=name, qn=len(retry_queue): on_progress(f"⏸ Kolejka 429 ({qn} czeka): odłożono {nm}"))
                             else:
-                                dval, _pstr, rsn = self._price_stash_item_on_trade(raw, trade_alive)
+                                _safe_ui(lambda si=s_idx + 1, n=len(pts), nm=name: on_progress(f"📡 [{si}/{n}] Odpytuję PoE Trade: {nm}..."))
+                                dval, pstr, rsn = self._price_stash_item_on_trade(raw, trade_alive)
                                 if dval is not None:
                                     entry = totals.setdefault(f"{name} [Trade]", {"qty": 0, "div": 0.0})
                                     entry["qty"] += qty
@@ -2970,6 +2974,7 @@ class PoE2HelperApp:
                                     slot_results.append((cx, cy, "#2ECC71"))
                                     if self.local_debug:
                                         _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#2ECC71", tg))
+                                    _safe_ui(lambda nm=name, ps=pstr: on_progress(f"✓ PoE Trade odpowiedział: {nm} → {ps}"))
                                 else:
                                     reasons[rsn] = reasons.get(rsn, 0) + 1
                                     unpriced.append(name)
@@ -2979,10 +2984,12 @@ class PoE2HelperApp:
                                         if self.local_debug:
                                             _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#F39C12", tg))
                                         retry_queue.append({"name": name, "qty": qty, "raw": raw, "tag": slot_tag, "tab": t_idx})
+                                        _safe_ui(lambda nm=name, qn=len(retry_queue): on_progress(f"⚠ PoE Trade: limit 429 przy {nm} (kolejka: {qn})"))
                                     else:
                                         slot_results.append((cx, cy, "#E74C3C"))
                                         if self.local_debug:
                                             _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#E74C3C", tg))
+                                        _safe_ui(lambda nm=name, r=rsn: on_progress(f"✕ PoE Trade nie wycenił ({r}): {nm}"))
                         else:
                             unpriced.append(name)
                             slot_results.append((cx, cy, "#E74C3C"))
@@ -3024,30 +3031,43 @@ class PoE2HelperApp:
                 self._save_stash_retry_queue([{"name": q["name"], "qty": q["qty"], "raw": q["raw"]} for q in retry_queue])
                 _safe_ui(lambda s=summary, ln=lines: on_done(s, ln))
 
-                # Ponawianie kolejki 429 z adaptacyjnym odstępem: 1s -> 2s -> 4s -> 8s -> 15s -> 30s -> 60s
+                # Ponawianie kolejki 429 z adaptacyjnym odstępem i czytelnym statusem: 1s -> 2s -> 4s -> 8s -> 15s -> 30s -> 60s
                 if retry_queue and trade_alive and not aborted and not self._closing_event.is_set():
                     backoff_steps = [1.0, 2.0, 4.0, 8.0, 15.0, 30.0, 60.0]
                     b_idx = 0
                     rem = list(retry_queue)
+                    total_retry = len(retry_queue)
+                    done_cnt = 0
                     for item_q in retry_queue:
                         if self._closing_event.is_set() or (u32.GetAsyncKeyState(0x1B) & 0x8000):
                             break
                         placed = False
                         while b_idx < len(backoff_steps):
-                            wait_s = backoff_steps[b_idx]
-                            _safe_ui(lambda w=wait_s, left=len(rem), nm=item_q["name"]: on_progress(
-                                f"⏳ Ponawianie 429 ({left} w kolejce, odstęp {int(w)}s): {nm}..."
+                            wait_s = int(backoff_steps[b_idx])
+                            for left_s in range(wait_s, 0, -1):
+                                if self._closing_event.is_set() or (u32.GetAsyncKeyState(0x1B) & 0x8000):
+                                    return
+                                _safe_ui(lambda ls=left_s, dc=done_cnt, tr=total_retry, q=len(rem), nm=item_q["name"]: on_progress(
+                                    f"⏳ Czekam {ls}s • Zrobiono: {dc}/{tr} • Czeka: {q} ({nm})"
+                                ))
+                                if self._closing_event.wait(1.0):
+                                    return
+                            _safe_ui(lambda dc=done_cnt, tr=total_retry, q=len(rem), nm=item_q["name"]: on_progress(
+                                f"📡 Wysyłam do PoE Trade: {nm} • Zrobiono: {dc}/{tr} • Czeka: {q}"
                             ))
-                            if self._closing_event.wait(wait_s):
-                                return
-                            dval, _pstr, rsn = self._price_stash_item_on_trade(item_q["raw"], True, sleep_on_ok=0.0)
+                            dval, pstr, rsn = self._price_stash_item_on_trade(item_q["raw"], True, sleep_on_ok=0.0)
                             if rsn == "429_limit":
                                 b_idx += 1
+                                nxt = int(backoff_steps[b_idx]) if b_idx < len(backoff_steps) else 60
+                                _safe_ui(lambda dc=done_cnt, tr=total_retry, q=len(rem), nw=nxt, nm=item_q["name"]: on_progress(
+                                    f"⚠ Brak odpowiedzi (429) dla {nm} → zwiększam czekanie do {nw}s • Zrobiono: {dc}/{tr}, czeka: {q}"
+                                ))
                                 continue
                             if reasons.get("429_limit", 0) > 0:
                                 reasons["429_limit"] -= 1
                                 if reasons["429_limit"] == 0:
                                     reasons.pop("429_limit", None)
+                            done_cnt += 1
                             if dval is not None:
                                 entry = totals.setdefault(f"{item_q['name']} [Trade]", {"qty": 0, "div": 0.0})
                                 entry["qty"] += item_q["qty"]
@@ -3056,17 +3076,22 @@ class PoE2HelperApp:
                                     unpriced.remove(item_q["name"])
                                 if self.local_debug:
                                     _safe_ui(lambda tg=item_q.get("tag", ""): self.stash_canvas.itemconfig(tg, outline="#2ECC71") if tg else None)
+                                _safe_ui(lambda dc=done_cnt, tr=total_retry, q=max(0, len(rem) - 1), ps=pstr, nm=item_q["name"]: on_progress(
+                                    f"✓ Odpowiedział: {nm} → {ps} • Zrobiono: {dc}/{tr} • Czeka: {q}"
+                                ))
                             else:
                                 reasons[rsn] = reasons.get(rsn, 0) + 1
                                 if self.local_debug:
                                     _safe_ui(lambda tg=item_q.get("tag", ""): self.stash_canvas.itemconfig(tg, outline="#E74C3C") if tg else None)
+                                _safe_ui(lambda dc=done_cnt, tr=total_retry, q=max(0, len(rem) - 1), r=rsn, nm=item_q["name"]: on_progress(
+                                    f"✕ Odpowiedział ({r}): {nm} • Zrobiono: {dc}/{tr} • Czeka: {q}"
+                                ))
                             placed = True
                             break
                         if not placed:
-                            # PoE Trade nadal zwraca 429 nawet przy 60s — zatrzymaj pętlę i zachowaj resztę w kolejce
                             s_stop, l_stop = self._format_stash_report(
                                 totals, unpriced, reasons,
-                                prefix=f"⏸ Limit PoE Trade (429) utrzymuje się ({len(rem)} w kolejce) • ",
+                                prefix=f"⏸ Limit PoE Trade (429) utrzymuje się (zrobiono {done_cnt}/{total_retry}, czeka {len(rem)}) • ",
                             )
                             self._save_stash_retry_queue([{"name": q["name"], "qty": q["qty"], "raw": q["raw"]} for q in rem])
                             self._save_stash_cache(s_stop, l_stop)
@@ -3074,7 +3099,10 @@ class PoE2HelperApp:
                             break
                         rem = rem[1:]
                         self._save_stash_retry_queue([{"name": q["name"], "qty": q["qty"], "raw": q["raw"]} for q in rem])
-                        s2, l2 = self._format_stash_report(totals, unpriced, reasons, prefix=f"Ponowiono 429 ({len(rem)} zostało) • " if rem else "")
+                        s2, l2 = self._format_stash_report(
+                            totals, unpriced, reasons,
+                            prefix=f"Ponawianie 429 (zrobiono {done_cnt}/{total_retry}, czeka {len(rem)}) • " if rem else "",
+                        )
                         self._save_stash_cache(s2, l2)
                         _safe_ui(lambda s=s2, ln=l2: on_done(s, ln))
             finally:

@@ -7,7 +7,13 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from stash_scanner import compute_inventory_dump_points, detect_occupied_points, parse_stash_clipboard
+from stash_scanner import (
+    compute_inventory_dump_points,
+    default_inv_bbox,
+    default_stash_bbox,
+    detect_occupied_points,
+    parse_stash_clipboard,
+)
 
 
 class TestStashScanner(unittest.TestCase):
@@ -71,6 +77,14 @@ Stack Size: 3/10"""
         pts = compute_inventory_dump_points(img, (100, 200, 700, 450), excluded={(0, 0)})
         coords = [(c, r) for c, r, _x, _y in pts]
         self.assertEqual(coords, [(5, 2), (11, 4)])
+
+    def test_default_bboxes_stay_hud_anchored_on_ultrawide(self) -> None:
+        sb = default_stash_bbox(3440, 1440)
+        ib = default_inv_bbox(3440, 1440)
+        # Na 3440x1440 szerokość HUD 16:9 to 2560, więc Stash nie rozjeżdża się do 34% z 3440 (=1170)
+        self.assertEqual(sb, default_stash_bbox(2560, 1440))
+        self.assertEqual(ib[2] - ib[0], 2521 - 1676)
+        self.assertGreater(ib[0], 2500)
 
 
 if __name__ == "__main__":

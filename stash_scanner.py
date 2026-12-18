@@ -6,6 +6,18 @@ from PIL import Image
 from item_price_checker import parse_poe2_clipboard
 
 
+def default_stash_bbox(sw: int, sh: int) -> list[int]:
+    """Zwraca domyślny obszar Stasha dopasowany do proporcji HUD PoE 2 (działa też na 21:9 / 16:10)."""
+    hud_w = min(int(sw), int(round(sh * (16.0 / 9.0))))
+    return [int(hud_w * 0.010), int(sh * 0.130), int(hud_w * 0.340), int(sh * 0.700)]
+
+
+def default_inv_bbox(sw: int, sh: int) -> list[int]:
+    """Zwraca domyślny obszar Ekwipunku (12x5) zakotwiczony do prawej krawędzi ekranu."""
+    hud_w = min(int(sw), int(round(sh * (16.0 / 9.0))))
+    return [max(0, int(sw) - int(hud_w * 0.345)), int(sh * 0.540), max(10, int(sw) - int(hud_w * 0.015)), int(sh * 0.790)]
+
+
 def detect_occupied_points(grab: Image.Image, bbox: tuple[int, int, int, int]) -> list[tuple[int, int]]:
     """
     Wykrywa zajęte sloty na dowolnej zakładce Stasha (zwykła 12x12, Runy, Esencje, Currency)
@@ -16,8 +28,11 @@ def detect_occupied_points(grab: Image.Image, bbox: tuple[int, int, int, int]) -
         return []
     h, w = arr.shape[:2]
     hsv = cv2.cvtColor(arr, cv2.COLOR_RGB2HSV)
-    # Ikony przedmiotów (w tym ciemniejsze bazy na czarnym tle) + jasne i przygaszone cyfry stacków (np. Esencje/Runy)
-    m_icon = ((hsv[:, :, 2] > 70) | ((hsv[:, :, 1] > 75) & (hsv[:, :, 2] > 48))).astype(np.uint8) * 255
+    # Ikony przedmiotów (w tym ciemniejsze bazy na czarnym tle) + lokalny kontrast + cyfry stacków
+    v_chan = hsv[:, :, 2]
+    bg_v = cv2.GaussianBlur(v_chan, (31, 31), 0)
+    v_diff = cv2.subtract(v_chan, bg_v)
+    m_icon = ((v_chan > 70) | ((hsv[:, :, 1] > 75) & (v_chan > 48)) | (v_diff > 36)).astype(np.uint8) * 255
     m_icon = cv2.morphologyEx(m_icon, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
     m_text = (hsv[:, :, 2] > 105).astype(np.uint8) * 255
     m_text = cv2.dilate(m_text, np.ones((3, 3), np.uint8))
@@ -48,8 +63,8 @@ def detect_occupied_points(grab: Image.Image, bbox: tuple[int, int, int, int]) -
             cy = min(h - 2.0, float(d_cent[i][1]) + shift_y)
             cands.append((cx, cy, area))
 
-    # Tłumienie zbyt bliskich punktów (np. wieloczęściowe ikony w jednym slocie)
-    min_dist = max(14, int(w / 22))
+    # Tłumienie zbyt bliskich punktów (w/32 obsługuje zarówno 12x12, jak i Quad 24x24 oraz specjalne zakładki)
+    min_dist = max(10, int(w / 32))
     cands.sort(key=lambda t: t[2], reverse=True)
     kept: list[tuple[int, int]] = []
     for cx, cy, _area in cands:
