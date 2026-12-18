@@ -214,6 +214,7 @@ class PoE2HelperApp:
         self.inv_hotkey_down = False
         self.dumping_inv = False
         self.scanning_stash = False
+        self.updating_app = False
         self._closing_event = threading.Event()
         self._item_price_win = None
         self.ocr_engine = None
@@ -263,7 +264,7 @@ class PoE2HelperApp:
         self._auto_refresh_market_loop()
         self.root.after(70, self._poll_hotkeys)
         self.root.after(1200, self._maybe_autostart_trade_bridge)
-        self.root.after(2000, lambda: self._check_update_async(silent=True))
+        self.root.after(2000, self._auto_check_update_loop)
         self.root.after(2500, lambda: threading.Thread(target=self._get_ocr, daemon=True).start())
         self.root.after(3000, self._poll_exp_auto_scan)
         if self.cfg.get("last_seen_version") != APP_VERSION:
@@ -1713,7 +1714,15 @@ class PoE2HelperApp:
     def _show_changelog(self) -> None:
         ChangelogWindow(self.root, APP_VERSION, RELEASE_NOTES_V105)
 
+    def _auto_check_update_loop(self) -> None:
+        if not self._closing_event.is_set() and not getattr(self, "updating_app", False):
+            self._check_update_async(silent=True)
+        if not self._closing_event.is_set():
+            self.root.after(900000, self._auto_check_update_loop)
+
     def _check_update_async(self, silent: bool = False) -> None:
+        if getattr(self, "updating_app", False):
+            return
         repo = (self.cfg.get("github_repo") or DEFAULT_GITHUB_REPO).strip()
         if not silent:
             self._log(f"[Updater] Sprawdzanie aktualizacji w github.com/{repo}...")
@@ -1727,8 +1736,10 @@ class PoE2HelperApp:
                     return
 
                 def on_found():
+                    if getattr(self, "updating_app", False):
+                        return
                     if hasattr(self, "btn_update_hdr"):
-                        self.btn_update_hdr.configure(text=f"🔄 Aktualizuj ({tag})")
+                        self.btn_update_hdr.configure(state="normal", text=f"🔄 Aktualizuj ({tag})")
                         self.btn_update_hdr.pack(side="left", padx=(0, 8), before=self.lbl_hdr_status)
                     if not silent:
                         if messagebox.askyesno("Dostępna aktualizacja", f"Dostępna nowa wersja {tag} (obecna: v{APP_VERSION}).\nPobrać i zaktualizować teraz?"):
@@ -1742,12 +1753,29 @@ class PoE2HelperApp:
         threading.Thread(target=worker, daemon=True).start()
 
     def _download_and_apply_update(self, dl_url: str, tag: str) -> None:
+        if getattr(self, "updating_app", False):
+            return
+        self.updating_app = True
+
+        def _set_btn_updating():
+            if hasattr(self, "btn_update_hdr"):
+                self.btn_update_hdr.configure(state="disabled", text="⏳ Aktualizowanie...")
+                self.btn_update_hdr.pack(side="left", padx=(0, 8), before=self.lbl_hdr_status)
+
+        self.root.after(0, _set_btn_updating)
         try:
             self.root.after(0, lambda: self._log(f"[Updater] Pobieranie {tag}..."))
             updater.download_and_prepare_update(self.app_dir, dl_url, __file__)
             self.root.after(200, self._quit)
         except Exception as e:
-            self.root.after(0, lambda err=str(e): messagebox.showerror("Błąd aktualizacji", f"Nie udało się pobrać/zainstalować:\n{err}"))
+            self.updating_app = False
+
+            def _restore_btn():
+                if hasattr(self, "btn_update_hdr"):
+                    self.btn_update_hdr.configure(state="normal", text=f"🔄 Aktualizuj ({tag})")
+                messagebox.showerror("Błąd aktualizacji", f"Nie udało się pobrać/zainstalować:\n{e}")
+
+            self.root.after(0, _restore_btn)
 
     @staticmethod
     def _extract_trade_query(raw_text: str) -> tuple[str, int, int | None]:
