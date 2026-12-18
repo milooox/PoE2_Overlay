@@ -23,7 +23,8 @@ from campaign_guide import ACT_LABELS, CampaignGuide
 from client_log_watcher import ClientLogWatcher, find_default_client_txt
 from filters_manager import AVAILABLE_FILTERS, FiltersManager
 from market_prices import EXPEDITION_RUNE_TIERS, MarketDatabase
-from mouse_helper import MouseScrollClicker
+from mouse_helper import MouseScrollClicker, is_poe2_foreground
+from quest_ocr_tracker import QuestOcrTracker
 from rune_scanner import RuneScanner
 import updater
 
@@ -165,8 +166,11 @@ class PoE2HelperApp:
             self._asset_path("campaign_guide.json"),
             act_id=str(self.cfg.get("camp_act", "1")),
             step_idx=int(self.cfg.get("camp_step", 0)),
+            completed=self.cfg.get("camp_completed", []),
         )
         self.log_watcher = ClientLogWatcher(self.cfg.get("client_txt_path") or None)
+        self.quest_ocr = QuestOcrTracker()
+        self.scanning_quest = False
 
         # Moduł Ekspedycji & Rynku + Trade Bridge
         self.market = MarketDatabase()
@@ -201,6 +205,7 @@ class PoE2HelperApp:
         self._build_campaign_overlay()
         self._apply_mouse_settings()
         self.root.after(450, self._poll_client_log)
+        self.root.after(3500, self._poll_quest_ocr)
 
         self._log(f"Start: ekran {self.sw}x{self.sh}, wzorce run={len(self.rune_templates)}")
         self._refresh_market_async()
@@ -228,8 +233,11 @@ class PoE2HelperApp:
             "rune_threshold": 0.62,
             "camp_act": "1",
             "camp_step": 0,
+            "camp_completed": [],
             "camp_overlay": False,
             "camp_auto_log": True,
+            "camp_quest_ocr": False,
+            "quest_bbox": [int(self.sw * 0.76), int(self.sh * 0.14), self.sw - 10, int(self.sh * 0.56)],
             "camp_x": 20,
             "camp_y": 240,
             "client_txt_path": "",
@@ -851,10 +859,10 @@ class PoE2HelperApp:
         ).pack(side="right")
 
         crow = ctk.CTkFrame(f_log, fg_color="transparent")
-        crow.pack(fill="x", padx=14, pady=(0, 10))
+        crow.pack(fill="x", padx=14, pady=(0, 6))
         self.var_camp_auto = tk.BooleanVar(value=bool(self.cfg.get("camp_auto_log", True)))
         ctk.CTkCheckBox(
-            crow, text="Automatycznie przeskakuj do strefy po wejściu w grze",
+            crow, text="Auto strefy i dialogi NPC (Client.txt)",
             variable=self.var_camp_auto, fg_color="#2ecc71", border_color="#8a6d3b",
             command=self._on_camp_setting_changed,
         ).pack(side="left")
@@ -866,7 +874,21 @@ class PoE2HelperApp:
         )
         self.btn_camp_ov.pack(side="right")
 
-        f_step = self._make_card(self.tab_camp, "🧭 Aktualny krok kampanii (poe2way.com)")
+        qrow = ctk.CTkFrame(f_log, fg_color="transparent")
+        qrow.pack(fill="x", padx=14, pady=(0, 10))
+        self.var_camp_ocr = tk.BooleanVar(value=bool(self.cfg.get("camp_quest_ocr", False)))
+        ctk.CTkCheckBox(
+            qrow, text="Opcjonalnie: odhaczaj cele z Quest Trackera (OCR ekranu)",
+            variable=self.var_camp_ocr, fg_color="#2ecc71", border_color="#8a6d3b",
+            command=self._on_camp_ocr_changed,
+        ).pack(side="left")
+        ctk.CTkButton(
+            qrow, text="📍 Zaznacz Quest Tracker", width=165, height=26, corner_radius=8,
+            fg_color="#1b202c", hover_color="#2a3142", border_width=1, border_color="#464d5e",
+            font=("Segoe UI", 10), command=self._select_quest_area,
+        ).pack(side="right")
+
+        f_step = self._make_card(self.tab_camp, "🧭 Checklista aktualnego kroku (poe2way.com)")
         f_step.pack(fill="both", expand=True, pady=(0, 4))
         sbar = ctk.CTkFrame(f_step, fg_color="transparent")
         sbar.pack(fill="x", padx=14, pady=(0, 8))
@@ -894,12 +916,15 @@ class PoE2HelperApp:
         self.lbl_camp_area = ctk.CTkLabel(sbar, text="", font=("Segoe UI", 12, "bold"), text_color="#f1c40f")
         self.lbl_camp_area.pack(side="right")
 
-        self.txt_camp_body = ctk.CTkTextbox(
-            f_step, height=180, fg_color="#0e1118", text_color="#e6e6e6",
-            font=("Segoe UI", 11), corner_radius=8, border_width=1, border_color="#262b38",
-            wrap="word", state="disabled",
+        self.camp_tasks_frame = ctk.CTkScrollableFrame(
+            f_step, height=130, fg_color="#0e1118", corner_radius=8, border_width=1, border_color="#262b38"
         )
-        self.txt_camp_body.pack(fill="both", expand=True, padx=14, pady=(0, 12))
+        self.camp_tasks_frame.pack(fill="both", expand=True, padx=14, pady=(0, 6))
+
+        self.lbl_camp_reward = ctk.CTkLabel(
+            f_step, text="", font=("Segoe UI", 10, "bold"), text_color="#2ecc71", anchor="w", wraplength=780, justify="left"
+        )
+        self.lbl_camp_reward.pack(fill="x", padx=14, pady=(0, 10))
 
     def _build_campaign_overlay(self) -> None:
         self.camp_ov = tk.Toplevel(self.root)
@@ -923,11 +948,8 @@ class PoE2HelperApp:
         tk.Button(top, text="▶", bg="#191e2a", fg="#d4af37", bd=0, padx=6, command=self._camp_next).pack(side="left")
         tk.Button(top, text="✕", bg="#191e2a", fg="#e74c3c", bd=0, padx=6, command=self._hide_campaign_overlay).pack(side="left")
 
-        self.lbl_camp_ov_body = tk.Label(
-            self.camp_ov, text="", bg="#11141c", fg="#e6e6e6",
-            font=("Segoe UI", 9), justify="left", anchor="nw", wraplength=374, padx=8, pady=6,
-        )
-        self.lbl_camp_ov_body.pack(fill="both", expand=True)
+        self.camp_ov_list = tk.Frame(self.camp_ov, bg="#11141c")
+        self.camp_ov_list.pack(fill="both", expand=True, padx=6, pady=4)
 
         def start_drag(ev):
             self._camp_drag = (ev.x, ev.y)
@@ -965,23 +987,48 @@ class PoE2HelperApp:
         hdr = f"{act_lbl} ({self.campaign.step_idx + 1}/{total}): {st['area']}"
         if hasattr(self, "lbl_camp_area"):
             self.lbl_camp_area.configure(text=hdr)
-        parts = [f"Cel: {st['purpose']}"]
-        if st.get("rewards"):
-            parts.append(f"Nagroda: {st['rewards']}")
-        if st.get("notes"):
-            parts.append(f"Uwagi:\n{st['notes']}")
-        body = "\n\n".join(parts)
-        if hasattr(self, "txt_camp_body"):
-            self.txt_camp_body.configure(state="normal")
-            self.txt_camp_body.delete("1.0", "end")
-            self.txt_camp_body.insert("1.0", body)
-            self.txt_camp_body.configure(state="disabled")
+        subs = self.campaign.subtasks_for_step(st)
+        if hasattr(self, "camp_tasks_frame"):
+            for w in self.camp_tasks_frame.winfo_children():
+                w.destroy()
+            for idx, sub in enumerate(subs):
+                done = self.campaign.is_subtask_done(st, idx)
+                v = tk.BooleanVar(value=done)
+                ctk.CTkCheckBox(
+                    self.camp_tasks_frame, text=sub, variable=v,
+                    fg_color="#2ecc71", border_color="#8a6d3b",
+                    text_color="#6f7887" if done else "#e6e6e6",
+                    font=("Segoe UI", 11),
+                    command=lambda s=st, i=idx: self._toggle_camp_subtask(s, i),
+                ).pack(anchor="w", padx=8, pady=2)
+        if hasattr(self, "lbl_camp_reward"):
+            rew = f"★ Nagroda: {st['rewards']}" if st.get("rewards") else ""
+            self.lbl_camp_reward.configure(text=rew)
         if hasattr(self, "lbl_camp_ov_title"):
             self.lbl_camp_ov_title.configure(text=hdr)
-            ov_txt = st["purpose"]
+            for w in self.camp_ov_list.winfo_children():
+                w.destroy()
+            for idx, sub in enumerate(subs[:6]):
+                done = self.campaign.is_subtask_done(st, idx)
+                prefix = "☑" if done else "☐"
+                col = "#6f7887" if done else "#e6e6e6"
+                lbl = tk.Label(
+                    self.camp_ov_list, text=f"{prefix} {sub}", bg="#11141c", fg=col,
+                    font=("Segoe UI", 9), anchor="w", justify="left", wraplength=372,
+                )
+                lbl.pack(fill="x", anchor="w", pady=1)
+                lbl.bind("<Button-1>", lambda _e, s=st, i=idx: self._toggle_camp_subtask(s, i))
             if st.get("rewards"):
-                ov_txt += f"\n★ {st['rewards']}"
-            self.lbl_camp_ov_body.configure(text=ov_txt)
+                tk.Label(
+                    self.camp_ov_list, text=f"★ {st['rewards']}", bg="#11141c", fg="#2ecc71",
+                    font=("Segoe UI", 9, "bold"), anchor="w",
+                ).pack(fill="x", anchor="w", pady=(3, 0))
+
+    def _toggle_camp_subtask(self, step: dict, idx: int) -> None:
+        self.campaign.toggle_subtask(step, idx)
+        self.cfg["camp_completed"] = sorted(self.campaign.completed)
+        self._save_config()
+        self._refresh_campaign_ui()
 
     def _on_camp_act_selected(self, label: str) -> None:
         aid = self._camp_label_to_id.get(label, "1")
@@ -1037,22 +1084,82 @@ class PoE2HelperApp:
         self.cfg["camp_auto_log"] = bool(self.var_camp_auto.get())
         self._save_config()
 
+    def _on_camp_ocr_changed(self) -> None:
+        self.cfg["camp_quest_ocr"] = bool(self.var_camp_ocr.get())
+        self._save_config()
+        if not self.cfg["camp_quest_ocr"]:
+            self.quest_ocr.reset()
+
+    def _select_quest_area(self) -> None:
+        RegionSelector(self.root, "Zaznacz obszar Quest Trackera (prawa krawędź gry)", self._on_quest_selected)
+
+    def _on_quest_selected(self, bbox: tuple[int, int, int, int]) -> None:
+        self.cfg["quest_bbox"] = list(bbox)
+        self._save_config()
+        self._log(f"[Kampania] Zapisano obszar Quest Trackera: {bbox}")
+
     def _poll_client_log(self) -> None:
         try:
             if self.cfg.get("camp_auto_log", True):
+                changed = False
                 for kind, val in self.log_watcher.poll_events():
                     if kind == "area":
                         st = self.campaign.on_area_entered(val)
                         if st:
                             self.cfg["camp_act"] = self.campaign.act_id
                             self.cfg["camp_step"] = self.campaign.step_idx
-                            self._save_config()
-                            self._refresh_campaign_ui()
+                            self.quest_ocr.reset()
+                            changed = True
                             self._log(f"[Kampania] Strefa '{val}' -> {st['area']}")
+                    elif kind == "npc":
+                        checked = self.campaign.on_npc_dialogue(val)
+                        if checked:
+                            changed = True
+                            self._log(f"[Kampania] Dialog '{val}' -> odhaczono: {checked[0]}")
+                if changed:
+                    self.cfg["camp_completed"] = sorted(self.campaign.completed)
+                    self._save_config()
+                    self._refresh_campaign_ui()
         except Exception:
             pass
         if getattr(self, "hotkeys_active", False):
             self.root.after(450, self._poll_client_log)
+
+    def _poll_quest_ocr(self) -> None:
+        try:
+            if (
+                self.cfg.get("camp_quest_ocr", False)
+                and not self.scanning_quest
+                and not self.scanning_exp
+                and is_poe2_foreground()
+            ):
+                bbox = tuple(self.cfg.get("quest_bbox", [int(self.sw * 0.76), int(self.sh * 0.14), self.sw - 10, int(self.sh * 0.56)]))
+                self.scanning_quest = True
+
+                def worker():
+                    try:
+                        grab = ImageGrab.grab(bbox=bbox, all_screens=True).convert("RGB")
+                        ocr = self._get_ocr()
+                        res, _ = ocr(np.asarray(grab))
+                        lines = [txt.strip() for _, txt, sc in (res or []) if sc >= 0.55 and txt.strip()]
+                        checked = self.quest_ocr.process_ocr_lines(lines, self.campaign)
+                        if checked:
+                            def _upd():
+                                self.cfg["camp_completed"] = sorted(self.campaign.completed)
+                                self._save_config()
+                                self._refresh_campaign_ui()
+                                self._log(f"[Quest OCR] Ukończono: {checked[0]}")
+                            self.root.after(0, _upd)
+                    except Exception:
+                        pass
+                    finally:
+                        self.scanning_quest = False
+
+                threading.Thread(target=worker, daemon=True).start()
+        except Exception:
+            self.scanning_quest = False
+        if getattr(self, "hotkeys_active", False):
+            self.root.after(3500, self._poll_quest_ocr)
 
     def _add_slider(self, parent, label_text: str, var, frm: float, to: float, res: float, compact: bool = False, fmt=None) -> None:
         fr = ctk.CTkFrame(parent, fg_color="transparent")

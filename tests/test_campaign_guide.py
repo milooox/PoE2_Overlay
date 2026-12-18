@@ -9,6 +9,7 @@ if ROOT not in sys.path:
 
 from campaign_guide import CampaignGuide
 from client_log_watcher import ClientLogWatcher
+from quest_ocr_tracker import QuestOcrTracker
 
 
 class TestCampaignGuide(unittest.TestCase):
@@ -18,6 +19,30 @@ class TestCampaignGuide(unittest.TestCase):
         total = sum(len(guide.acts[a]) for a in guide.available_acts())
         self.assertEqual(total, 90)
         self.assertEqual(guide.current_step()["area"], "Clearfell")
+
+    def test_subtasks_and_npc_dialogue_auto_check(self) -> None:
+        guide = CampaignGuide(os.path.join(ROOT, "assets", "campaign_guide.json"))
+        st = guide.current_step()
+        subs = guide.subtasks_for_step(st)
+        self.assertGreaterEqual(len(subs), 5)
+        self.assertEqual(subs[0], "Enter town")
+        self.assertEqual(subs[1], "Speak to Renly")
+
+        checked = guide.on_npc_dialogue("Renly")
+        self.assertTrue(any("Renly" in c for c in checked))
+        self.assertTrue(guide.is_subtask_done(st, 1))
+
+    def test_quest_ocr_tracker_checks_disappeared_goal(self) -> None:
+        guide = CampaignGuide(os.path.join(ROOT, "assets", "campaign_guide.json"))
+        st = guide.current_step()
+        tracker = QuestOcrTracker()
+        # Najpierw cel jest widoczny w Quest Trackerze
+        self.assertEqual(tracker.process_ocr_lines(["Defeat Beira of the Rotten Pack"], guide), [])
+        self.assertFalse(guide.is_subtask_done(st, 3))
+        # Następnie cel znika po pokonaniu bossa -> automatycznie odhaczony
+        checked = tracker.process_ocr_lines(["Travel to The Grelwood"], guide)
+        self.assertIn("Defeat Beira", checked)
+        self.assertTrue(guide.is_subtask_done(st, 3))
 
     def test_area_entered_advances_to_matching_step_and_act(self) -> None:
         guide = CampaignGuide(os.path.join(ROOT, "assets", "campaign_guide.json"))
@@ -31,7 +56,7 @@ class TestCampaignGuide(unittest.TestCase):
         self.assertEqual(guide.act_id, "2")
         self.assertEqual(st2["area"], "Vastiri Outskirts")
 
-    def test_client_log_watcher_tails_only_new_entries(self) -> None:
+    def test_client_log_watcher_tails_only_new_entries_and_npc(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             log_p = os.path.join(td, "Client.txt")
             with open(log_p, "w", encoding="utf-8") as f:
@@ -40,8 +65,13 @@ class TestCampaignGuide(unittest.TestCase):
             self.assertEqual(w.poll_events(), [])
             with open(log_p, "a", encoding="utf-8") as f:
                 f.write("2026/12/18 12:01:00 222 [INFO Client 1] : You have entered The Grelwood.\n")
+                f.write("2026/12/18 12:01:30 225 [INFO Client 1] Renly: Good luck out there.\n")
+                f.write("2026/12/18 12:01:40 226 [INFO Client 1] $TradeGuy: WTS Belt 10d\n")
                 f.write("2026/12/18 12:02:00 333 [INFO Client 1] : Player is now level 4\n")
-            self.assertEqual(w.poll_events(), [("area", "The Grelwood"), ("level", "4")])
+            self.assertEqual(
+                w.poll_events(),
+                [("area", "The Grelwood"), ("npc", "Renly"), ("level", "4")],
+            )
 
 
 if __name__ == "__main__":

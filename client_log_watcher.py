@@ -4,6 +4,7 @@ import re
 
 RE_ENTERED = re.compile(r"You have entered (.+?)\.\s*$")
 RE_LEVEL = re.compile(r"is now level (\d+)\s*$")
+RE_NPC_DIALOG = re.compile(r"\]\s+([A-Z][A-Za-z' \-]{1,34}):\s+\S")
 
 
 def find_default_client_txt() -> str | None:
@@ -60,6 +61,12 @@ class ClientLogWatcher:
             return ("level", m_lvl.group(1))
         if "has been slain" in s:
             return ("death", "1")
+        # Kwestie dialogowe NPC (pomijamy czat graczy zaczynający się od $, #, @, %, &)
+        m_npc = RE_NPC_DIALOG.search(s)
+        if m_npc:
+            speaker = m_npc.group(1).strip()
+            if speaker and not speaker.startswith(("$", "#", "@", "%", "&")):
+                return ("npc", speaker)
         return None
 
     def poll_events(self) -> list[tuple[str, str]]:
