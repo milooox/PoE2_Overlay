@@ -2501,6 +2501,7 @@ class PoE2HelperApp:
                         return
 
                 trade_alive = use_trade and self._is_trade_bridge_alive()
+                trade_rate_limited = False
                 totals: dict[str, dict] = {}
                 unpriced: list[str] = []
                 reasons: dict[str, int] = {}
@@ -2572,26 +2573,51 @@ class PoE2HelperApp:
                             if self.local_debug:
                                 _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#2ECC71", tg))
                         elif use_trade:
-                            dval, _pstr, rsn = self._price_stash_item_on_trade(raw, trade_alive)
-                            if dval is not None:
-                                entry = totals.setdefault(f"{name} [Trade]", {"qty": 0, "div": 0.0})
-                                entry["qty"] += qty
-                                entry["div"] += dval * qty
-                                slot_results.append((cx, cy, "#2ECC71"))
-                                if self.local_debug:
-                                    _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#2ECC71", tg))
-                            else:
-                                reasons[rsn] = reasons.get(rsn, 0) + 1
-                                unpriced.append(name)
-                                if rsn == "429_limit":
+                            if trade_rate_limited:
+                                item_chk = parse_poe2_clipboard(raw)
+                                rl_chk = item_chk.rarity.lower() if item_chk else ""
+                                if rl_chk not in ("unique", "rare", "magic"):
+                                    rsn_skip = "normal_baza" if item_chk else "nie_item"
+                                    reasons[rsn_skip] = reasons.get(rsn_skip, 0) + 1
+                                    unpriced.append(name)
+                                    slot_results.append((cx, cy, "#E74C3C"))
+                                    if self.local_debug:
+                                        _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#E74C3C", tg))
+                                elif rl_chk != "unique" and not any(m.selected for m in item_chk.mods):
+                                    reasons["brak_perkow"] = reasons.get("brak_perkow", 0) + 1
+                                    unpriced.append(name)
+                                    slot_results.append((cx, cy, "#E74C3C"))
+                                    if self.local_debug:
+                                        _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#E74C3C", tg))
+                                else:
+                                    reasons["429_limit"] = reasons.get("429_limit", 0) + 1
+                                    unpriced.append(name)
                                     slot_results.append((cx, cy, "#F39C12"))
                                     if self.local_debug:
                                         _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#F39C12", tg))
                                     retry_queue.append({"name": name, "qty": qty, "raw": raw, "tag": slot_tag, "tab": t_idx})
-                                else:
-                                    slot_results.append((cx, cy, "#E74C3C"))
+                            else:
+                                dval, _pstr, rsn = self._price_stash_item_on_trade(raw, trade_alive)
+                                if dval is not None:
+                                    entry = totals.setdefault(f"{name} [Trade]", {"qty": 0, "div": 0.0})
+                                    entry["qty"] += qty
+                                    entry["div"] += dval * qty
+                                    slot_results.append((cx, cy, "#2ECC71"))
                                     if self.local_debug:
-                                        _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#E74C3C", tg))
+                                        _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#2ECC71", tg))
+                                else:
+                                    reasons[rsn] = reasons.get(rsn, 0) + 1
+                                    unpriced.append(name)
+                                    if rsn == "429_limit":
+                                        trade_rate_limited = True
+                                        slot_results.append((cx, cy, "#F39C12"))
+                                        if self.local_debug:
+                                            _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#F39C12", tg))
+                                        retry_queue.append({"name": name, "qty": qty, "raw": raw, "tag": slot_tag, "tab": t_idx})
+                                    else:
+                                        slot_results.append((cx, cy, "#E74C3C"))
+                                        if self.local_debug:
+                                            _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#E74C3C", tg))
                         else:
                             unpriced.append(name)
                             slot_results.append((cx, cy, "#E74C3C"))
@@ -2633,9 +2659,9 @@ class PoE2HelperApp:
                 self._save_stash_retry_queue([{"name": q["name"], "qty": q["qty"], "raw": q["raw"]} for q in retry_queue])
                 _safe_ui(lambda s=summary, ln=lines: on_done(s, ln))
 
-                # Ponawianie kolejki 429 z adaptacyjnym odstępem: 1s -> 2s -> 4s -> 8s -> 11s
+                # Ponawianie kolejki 429 z adaptacyjnym odstępem: 1s -> 2s -> 4s -> 8s -> 15s -> 30s -> 60s
                 if retry_queue and trade_alive and not aborted and not self._closing_event.is_set():
-                    backoff_steps = [1.0, 2.0, 4.0, 8.0, 11.0]
+                    backoff_steps = [1.0, 2.0, 4.0, 8.0, 15.0, 30.0, 60.0]
                     b_idx = 0
                     rem = list(retry_queue)
                     for item_q in retry_queue:
@@ -2653,27 +2679,34 @@ class PoE2HelperApp:
                             if rsn == "429_limit":
                                 b_idx += 1
                                 continue
+                            if reasons.get("429_limit", 0) > 0:
+                                reasons["429_limit"] -= 1
+                                if reasons["429_limit"] == 0:
+                                    reasons.pop("429_limit", None)
                             if dval is not None:
                                 entry = totals.setdefault(f"{item_q['name']} [Trade]", {"qty": 0, "div": 0.0})
                                 entry["qty"] += item_q["qty"]
                                 entry["div"] += dval * item_q["qty"]
                                 if item_q["name"] in unpriced:
                                     unpriced.remove(item_q["name"])
-                                if reasons.get("429_limit", 0) > 0:
-                                    reasons["429_limit"] -= 1
-                                    if reasons["429_limit"] == 0:
-                                        reasons.pop("429_limit", None)
                                 if self.local_debug:
                                     _safe_ui(lambda tg=item_q.get("tag", ""): self.stash_canvas.itemconfig(tg, outline="#2ECC71") if tg else None)
                             else:
+                                reasons[rsn] = reasons.get(rsn, 0) + 1
                                 if self.local_debug:
                                     _safe_ui(lambda tg=item_q.get("tag", ""): self.stash_canvas.itemconfig(tg, outline="#E74C3C") if tg else None)
                             placed = True
                             break
                         if not placed:
-                            b_idx = len(backoff_steps) - 1
-                            if self.local_debug:
-                                _safe_ui(lambda tg=item_q.get("tag", ""): self.stash_canvas.itemconfig(tg, outline="#E74C3C") if tg else None)
+                            # PoE Trade nadal zwraca 429 nawet przy 60s — zatrzymaj pętlę i zachowaj resztę w kolejce
+                            s_stop, l_stop = self._format_stash_report(
+                                totals, unpriced, reasons,
+                                prefix=f"⏸ Limit PoE Trade (429) utrzymuje się ({len(rem)} w kolejce) • ",
+                            )
+                            self._save_stash_retry_queue([{"name": q["name"], "qty": q["qty"], "raw": q["raw"]} for q in rem])
+                            self._save_stash_cache(s_stop, l_stop)
+                            _safe_ui(lambda s=s_stop, ln=l_stop: on_done(s, ln))
+                            break
                         rem = rem[1:]
                         self._save_stash_retry_queue([{"name": q["name"], "qty": q["qty"], "raw": q["raw"]} for q in rem])
                         s2, l2 = self._format_stash_report(totals, unpriced, reasons, prefix=f"Ponowiono 429 ({len(rem)} zostało) • " if rem else "")
