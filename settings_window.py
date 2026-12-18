@@ -1,6 +1,6 @@
 import tkinter as tk
 import customtkinter as ctk
-from ui_theme import THEME
+from ui_theme import THEME, enable_dark_titlebar
 
 
 class SettingsWindow(ctk.CTkToplevel):
@@ -13,6 +13,7 @@ class SettingsWindow(ctk.CTkToplevel):
         self.geometry("620x470")
         self.resizable(False, False)
         self.configure(fg_color=THEME["BG_ROOT"])
+        enable_dark_titlebar(self)
         self.transient(app.root)
         self.grab_set()
         self.after(50, self.focus_force)
