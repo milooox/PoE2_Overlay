@@ -203,6 +203,8 @@ class PoE2HelperApp:
         self.ocr_engine = None
         self.ocr_lock = threading.Lock()
         self.scanning_exp = False
+        self.exp_auto_scanned_open = False
+        self.exp_auto_checking = False
         self.exp_hotkey_down = False
         self.hotkeys_active = True
         self.exp_hide_after_id = None
@@ -215,6 +217,7 @@ class PoE2HelperApp:
         self.market_cache_path = os.path.join(self.app_dir, "market_cache.json")
         self.trade_cache_path = os.path.join(self.app_dir, "trade_cache.json")
         self.stash_cache_path = os.path.join(self.app_dir, "stash_cache.json")
+        self.stash_retry_path = os.path.join(self.app_dir, "stash_retry_queue.json")
         self.trade_cache: dict[str, tuple[float, float, str]] = self._load_trade_cache()
         self.last_stash_scan: tuple[str, list[str]] | None = self._load_stash_cache()
 
@@ -245,6 +248,7 @@ class PoE2HelperApp:
         self.root.after(1200, self._maybe_autostart_trade_bridge)
         self.root.after(2000, lambda: self._check_update_async(silent=True))
         self.root.after(2500, lambda: threading.Thread(target=self._get_ocr, daemon=True).start())
+        self.root.after(3000, self._poll_exp_auto_scan)
         if self.cfg.get("last_seen_version") != APP_VERSION:
             self.cfg["last_seen_version"] = APP_VERSION
             self._save_config()
@@ -722,12 +726,19 @@ class PoE2HelperApp:
             text_color=THEME["TEXT_MAIN"], font=("Segoe UI", 10), command=self._hide_exp_overlay,
         ).pack(side="right")
 
+        self.var_exp_auto_scan = tk.BooleanVar(value=bool(self.cfg.get("exp_auto_scan", True)))
+        ctk.CTkSwitch(
+            f_ctrl, text="Auto-skan po otwarciu Ekspedycji", variable=self.var_exp_auto_scan,
+            progress_color=THEME["BTN_PRIMARY"], button_color=THEME["TEXT_MAIN"],
+            font=("Segoe UI", 10), text_color=THEME["TEXT_MUTED"], command=self._toggle_exp_auto_scan,
+        ).pack(anchor="w", padx=14, pady=(0, 8))
+
         ctk.CTkButton(
             f_ctrl, text="📦 Skaner Stasha (zakładki)", height=32, corner_radius=8,
             fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
             text_color=THEME["ACCENT_GOLD"], font=("Segoe UI", 11, "bold"),
             command=self._open_stash_scanner,
-        ).pack(fill="x", padx=14, pady=(0, 12))
+        ).pack(fill="x", padx=14, pady=(0, 10))
 
         f_sum = self._make_card(self.root, "◆ Ściągawka Tierów Run (ikony Ekspedycji)")
         f_sum.configure(width=812, height=164)
@@ -2076,6 +2087,52 @@ class PoE2HelperApp:
         webbrowser.open("https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast")
         self._log(f"Skopiowano '{name}' i otwarto PoE 2 Trade (wklej Ctrl+V).")
 
+    def _toggle_exp_auto_scan(self) -> None:
+        self.cfg["exp_auto_scan"] = bool(self.var_exp_auto_scan.get())
+        self._save_config()
+
+    def _poll_exp_auto_scan(self) -> None:
+        try:
+            if (
+                self.cfg.get("exp_auto_scan", True)
+                and self._is_module_enabled("exp")
+                and not self.scanning_exp
+                and not self.exp_ov_visible
+                and not self.exp_auto_checking
+                and is_poe2_foreground()
+            ):
+                bbox = tuple(self.cfg.get("exp_bbox") or [])
+                if len(bbox) == 4 and bbox[2] - bbox[0] > 80 and bbox[3] - bbox[1] > 80:
+                    x1, y1, x2, y2 = bbox
+                    hdr_bbox = (x1, y1, x2, y1 + max(48, int((y2 - y1) * 0.14)))
+                    self.exp_auto_checking = True
+
+                    def worker():
+                        try:
+                            im = ImageGrab.grab(bbox=hdr_bbox, all_screens=True).convert("L")
+                            arr = np.asarray(im, dtype=np.float32)
+                            if arr.mean() < 75.0 or float((arr > 105.0).mean()) < 0.25:
+                                self.exp_auto_scanned_open = False
+                                return
+                            if self.exp_auto_scanned_open:
+                                return
+                            ocr = self._get_ocr()
+                            res, _ = ocr(np.asarray(im.convert("RGB")))
+                            txt = " ".join(str(t) for _b, t, sc in (res or []) if sc >= 0.50).lower()
+                            if "runeshape" in txt or "combination" in txt:
+                                self.exp_auto_scanned_open = True
+                                self.root.after(0, self._trigger_exp_scan)
+                        except Exception:
+                            pass
+                        finally:
+                            self.exp_auto_checking = False
+
+                    threading.Thread(target=worker, daemon=True).start()
+        except Exception:
+            pass
+        if getattr(self, "hotkeys_active", False):
+            self.root.after(900, self._poll_exp_auto_scan)
+
     def _toggle_exp_pin(self) -> None:
         self.cfg["exp_pin"] = not bool(self.var_exp_auto_hide.get())
         self._save_config()
@@ -2267,7 +2324,7 @@ class PoE2HelperApp:
         ev.wait(timeout=0.5)
         return res[0]
 
-    def _price_stash_item_on_trade(self, raw: str, trade_alive: bool) -> tuple[float | None, str | None, str]:
+    def _price_stash_item_on_trade(self, raw: str, trade_alive: bool, sleep_on_ok: float = 1.25) -> tuple[float | None, str | None, str]:
         """Wycenia pojedynczy Unique / Rare / Jewel / Tablet ze Stasha przez PoE Trade (z cache i ochroną przed 429)."""
         if not trade_alive:
             return None, None, "trade_offline"
@@ -2311,37 +2368,56 @@ class PoE2HelperApp:
                 return None, None, "brak_stat_id"
 
         payload = build_trade_query(item, filters)
-        for attempt in range(2):
-            try:
-                req = urllib.request.Request(
-                    f"http://127.0.0.1:{self.trade_port}/search_raw",
-                    data=json.dumps(payload).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
-                    method="POST",
-                )
-                with urllib.request.urlopen(req, timeout=10) as r:
-                    res = json.loads(r.read().decode("utf-8"))
-                err_txt = str(res.get("error", ""))
-                if "429" in err_txt:
-                    if attempt == 0:
-                        time.sleep(3.8)
-                        continue
-                    return None, None, "429_limit"
-                if err_txt:
-                    return None, None, "trade_err"
-                prices = [p for p in (res.get("prices") or []) if isinstance(p, dict) and p.get("amount") is not None and p.get("currency")]
-                if not prices:
-                    time.sleep(1.1)
-                    return None, None, "0_ofert"
-                dval = self.market.trade_price_to_div(float(prices[0]["amount"]), str(prices[0]["currency"]))
-                pstr = self.market.format_price(dval)
-                self.trade_cache[ckey] = (now, dval, pstr)
-                self._save_trade_cache()
-                time.sleep(1.25)
-                return dval, pstr, "ok"
-            except Exception:
-                return None, None, "exc"
-        return None, None, "429_limit"
+        try:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{self.trade_port}/search_raw",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=10) as r:
+                res = json.loads(r.read().decode("utf-8"))
+            err_txt = str(res.get("error", ""))
+            if "429" in err_txt:
+                return None, None, "429_limit"
+            if err_txt:
+                return None, None, "trade_err"
+            prices = [p for p in (res.get("prices") or []) if isinstance(p, dict) and p.get("amount") is not None and p.get("currency")]
+            if not prices:
+                if sleep_on_ok > 0:
+                    time.sleep(min(sleep_on_ok, 1.0))
+                return None, None, "0_ofert"
+            dval = self.market.trade_price_to_div(float(prices[0]["amount"]), str(prices[0]["currency"]))
+            pstr = self.market.format_price(dval)
+            self.trade_cache[ckey] = (now, dval, pstr)
+            self._save_trade_cache()
+            if sleep_on_ok > 0:
+                time.sleep(sleep_on_ok)
+            return dval, pstr, "ok"
+        except Exception:
+            return None, None, "exc"
+
+    def _save_stash_retry_queue(self, queue_items: list[dict]) -> None:
+        try:
+            with open(self.stash_retry_path, "w", encoding="utf-8") as f:
+                json.dump(queue_items, f, ensure_ascii=False)
+        except Exception:
+            pass
+
+    def _format_stash_report(self, totals: dict[str, dict], unpriced: list[str], reasons: dict[str, int], prefix: str = "") -> tuple[str, list[str]]:
+        sum_div = sum(v["div"] for v in totals.values())
+        sorted_items = sorted(totals.items(), key=lambda kv: kv[1]["div"], reverse=True)
+        lines = [
+            f"{v['qty']:>4}x {k:<32} {self.market.format_price(v['div'])}"
+            for k, v in sorted_items
+        ]
+        if unpriced:
+            rsn_txt = ", ".join(f"{k}: {v}" for k, v in sorted(reasons.items(), key=lambda x: -x[1]))
+            lines.append("")
+            lines.append(f"--- Niewycenione ({len(unpriced)}) [{rsn_txt}] ---")
+            lines.append(", ".join(unpriced[:20]) + ("..." if len(unpriced) > 20 else ""))
+        summary = f"{prefix}💰 Suma Stasha: {self.market.format_price(sum_div)} ({sum_div:.2f} div, {len(sorted_items)} wycenionych)"
+        return summary, lines
 
     def _start_stash_scan(self, tabs_count: int, skip_gems: bool, skip_currency: bool, use_trade: bool, on_progress, on_done) -> None:
         if self.scanning_stash:
@@ -2367,6 +2443,7 @@ class PoE2HelperApp:
                 totals: dict[str, dict] = {}
                 unpriced: list[str] = []
                 reasons: dict[str, int] = {}
+                retry_queue: list[dict] = []
                 aborted = False
                 for t_idx in range(tabs_count):
                     if (u32.GetAsyncKeyState(0x1B) & 0x8000) or not is_poe2_foreground():
@@ -2416,6 +2493,8 @@ class PoE2HelperApp:
                             else:
                                 reasons[rsn] = reasons.get(rsn, 0) + 1
                                 unpriced.append(name)
+                                if rsn == "429_limit":
+                                    retry_queue.append({"name": name, "qty": qty, "raw": raw})
                         else:
                             unpriced.append(name)
                         if (s_idx + 1) % 5 == 0:
@@ -2426,21 +2505,50 @@ class PoE2HelperApp:
                     u32.keybd_event(0x27, 0, 2, 0)
                     time.sleep(0.28)
 
-                sum_div = sum(v["div"] for v in totals.values())
-                sorted_items = sorted(totals.items(), key=lambda kv: kv[1]["div"], reverse=True)
-                lines = [
-                    f"{v['qty']:>4}x {k:<32} {self.market.format_price(v['div'])}"
-                    for k, v in sorted_items
-                ]
-                if unpriced:
-                    rsn_txt = ", ".join(f"{k}: {v}" for k, v in sorted(reasons.items(), key=lambda x: -x[1]))
-                    lines.append("")
-                    lines.append(f"--- Niewycenione ({len(unpriced)}) [{rsn_txt}] ---")
-                    lines.append(", ".join(unpriced[:20]) + ("..." if len(unpriced) > 20 else ""))
                 status_prefix = "Przerwano (Esc) • " if aborted else ""
-                summary = f"{status_prefix}💰 Suma Stasha: {self.market.format_price(sum_div)} ({sum_div:.2f} div, {len(sorted_items)} wycenionych)"
+                summary, lines = self._format_stash_report(totals, unpriced, reasons, prefix=status_prefix)
                 self._save_stash_cache(summary, lines)
-                self.root.after(0, lambda: on_done(summary, lines))
+                self._save_stash_retry_queue(retry_queue)
+                self.root.after(0, lambda s=summary, ln=lines: on_done(s, ln))
+
+                # Ponawianie kolejki 429 z adaptacyjnym odstępem: 1s -> 2s -> 4s -> 8s -> 11s
+                if retry_queue and trade_alive and not aborted:
+                    backoff_steps = [1.0, 2.0, 4.0, 8.0, 11.0]
+                    b_idx = 0
+                    rem = list(retry_queue)
+                    for item_q in retry_queue:
+                        if (u32.GetAsyncKeyState(0x1B) & 0x8000) or not getattr(self, "hotkeys_active", True):
+                            break
+                        placed = False
+                        while b_idx < len(backoff_steps):
+                            wait_s = backoff_steps[b_idx]
+                            self.root.after(0, lambda w=wait_s, left=len(rem), nm=item_q["name"]: on_progress(
+                                f"⏳ Ponawianie 429 ({left} w kolejce, odstęp {int(w)}s): {nm}..."
+                            ))
+                            time.sleep(wait_s)
+                            dval, _pstr, rsn = self._price_stash_item_on_trade(item_q["raw"], True, sleep_on_ok=0.0)
+                            if rsn == "429_limit":
+                                b_idx += 1
+                                continue
+                            if dval is not None:
+                                entry = totals.setdefault(f"{item_q['name']} [Trade]", {"qty": 0, "div": 0.0})
+                                entry["qty"] += item_q["qty"]
+                                entry["div"] += dval * item_q["qty"]
+                                if item_q["name"] in unpriced:
+                                    unpriced.remove(item_q["name"])
+                                if reasons.get("429_limit", 0) > 0:
+                                    reasons["429_limit"] -= 1
+                                    if reasons["429_limit"] == 0:
+                                        reasons.pop("429_limit", None)
+                            placed = True
+                            break
+                        if not placed:
+                            b_idx = len(backoff_steps) - 1
+                        rem = rem[1:]
+                        self._save_stash_retry_queue(rem)
+                        s2, l2 = self._format_stash_report(totals, unpriced, reasons, prefix=f"Ponowiono 429 ({len(rem)} zostało) • " if rem else "")
+                        self._save_stash_cache(s2, l2)
+                        self.root.after(0, lambda s=s2, ln=l2: on_done(s, ln))
             finally:
                 self.scanning_stash = False
 
