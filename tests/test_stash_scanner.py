@@ -12,7 +12,9 @@ from stash_scanner import (
     default_inv_bbox,
     default_stash_bbox,
     detect_occupied_points,
+    extract_waystone_tier,
     parse_stash_clipboard,
+    slot_row_col,
 )
 
 
@@ -85,6 +87,24 @@ Stack Size: 3/10"""
         self.assertEqual(sb, default_stash_bbox(2560, 1440))
         self.assertEqual(ib[2] - ib[0], 2521 - 1676)
         self.assertGreater(ib[0], 2500)
+
+    def test_waystone_tier_filter_and_slot_row_col(self) -> None:
+        ws_t3 = """Item Class: Waystones
+Rarity: Magic
+Shattering Waystone (Tier 3)
+--------
+Waystone Tier: 3"""
+        ws_t15 = """Item Class: Waystones
+Rarity: Rare
+Ravaged Waystone (Tier 15)
+--------
+Waystone Tier: 15"""
+        self.assertEqual(extract_waystone_tier(ws_t3), 3)
+        self.assertEqual(extract_waystone_tier(ws_t15), 15)
+        self.assertIsNone(parse_stash_clipboard(ws_t3, min_waystone_tier=15))
+        res15 = parse_stash_clipboard(ws_t15, min_waystone_tier=15)
+        self.assertEqual(res15, ("Ravaged Waystone (Tier 15)", 1, "Waystones"))
+        self.assertEqual(slot_row_col(150, 250, (0, 0, 1200, 1200), grid_n=12), (3, 2))
 
 
 if __name__ == "__main__":

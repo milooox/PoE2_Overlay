@@ -36,7 +36,9 @@ from stash_scanner import (
     default_inv_bbox,
     default_stash_bbox,
     detect_occupied_points,
+    extract_waystone_tier,
     parse_stash_clipboard,
+    slot_row_col,
 )
 from item_price_checker import StatDatabase, build_trade_query, parse_poe2_clipboard
 from ui_theme import THEME, MODULE_DEFS, enable_dark_titlebar, make_glass_card_image
@@ -855,11 +857,19 @@ class PoE2HelperApp:
         ).pack(side="left")
 
         self.var_stash_use_trade = tk.BooleanVar(value=True)
+        self.var_stash_only_t15 = tk.BooleanVar(value=True)
+        r3_st = ctk.CTkFrame(f_scan, fg_color="transparent")
+        r3_st.pack(fill="x", padx=12, pady=(0, 8))
         ctk.CTkCheckBox(
-            f_scan, text="Wyceniaj też Uniki / Rare / Jewele / Tablety (Trade)",
+            r3_st, text="Uniki / Rare / Jewele (Trade)",
             variable=self.var_stash_use_trade,
             fg_color=THEME["BTN_PRIMARY"], border_color=THEME["BORDER_SUBTLE"], font=("Segoe UI", 10),
-        ).pack(anchor="w", padx=12, pady=(0, 8))
+        ).pack(side="left", padx=(0, 10))
+        ctk.CTkCheckBox(
+            r3_st, text="Waystony T15+",
+            variable=self.var_stash_only_t15,
+            fg_color=THEME["BTN_PRIMARY"], border_color=THEME["BORDER_SUBTLE"], font=("Segoe UI", 10),
+        ).pack(side="left")
 
         self.btn_stash_start = ctk.CTkButton(
             f_scan, text="▶ Skanuj otwarty Stash (F7 / Esc)", height=32, corner_radius=8,
@@ -2534,6 +2544,7 @@ class PoE2HelperApp:
             skip_gems=bool(self.var_stash_skip_gems.get()),
             skip_currency=bool(self.var_stash_skip_cur.get()),
             use_trade=bool(self.var_stash_use_trade.get()),
+            min_waystone_tier=15 if bool(self.var_stash_only_t15.get()) else 1,
             on_progress=self._on_stash_tab_progress,
             on_done=self._on_stash_tab_done,
         )
@@ -2781,13 +2792,25 @@ class PoE2HelperApp:
         except Exception:
             pass
 
-    def _format_stash_report(self, totals: dict[str, dict], unpriced: list[str], reasons: dict[str, int], prefix: str = "") -> tuple[str, list[str]]:
+    def _format_stash_report(
+        self,
+        totals: dict[str, dict],
+        unpriced: list[str],
+        reasons: dict[str, int],
+        prefix: str = "",
+        valuable_locs: list[tuple[float, str]] | None = None,
+    ) -> tuple[str, list[str]]:
         sum_div = sum(v["div"] for v in totals.values())
         sorted_items = sorted(totals.items(), key=lambda kv: kv[1]["div"], reverse=True)
         lines = [
             f"{v['qty']:>4}x {k:<32} {self.market.format_price(v['div'])}"
             for k, v in sorted_items
         ]
+        if valuable_locs:
+            lines.append("")
+            lines.append("--- 📍 Pozycje cennych itemów (Rząd / Kolumna) ---")
+            for _dv, loc_txt in sorted(valuable_locs, key=lambda x: x[0], reverse=True)[:25]:
+                lines.append(f"  • {loc_txt}")
         if unpriced:
             rsn_txt = ", ".join(f"{k}: {v}" for k, v in sorted(reasons.items(), key=lambda x: -x[1]))
             lines.append("")
@@ -2836,7 +2859,16 @@ class PoE2HelperApp:
             outline=color, width=2, tags=tag or (),
         )
 
-    def _start_stash_scan(self, tabs_count: int, skip_gems: bool, skip_currency: bool, use_trade: bool, on_progress, on_done) -> None:
+    def _start_stash_scan(
+        self,
+        tabs_count: int,
+        skip_gems: bool,
+        skip_currency: bool,
+        use_trade: bool,
+        on_progress,
+        on_done,
+        min_waystone_tier: int = 15,
+    ) -> None:
         if self.scanning_stash:
             return
         self.scanning_stash = True
@@ -2875,6 +2907,7 @@ class PoE2HelperApp:
                 unpriced: list[str] = []
                 reasons: dict[str, int] = {}
                 retry_queue: list[dict] = []
+                valuable_locs: list[tuple[float, str]] = []
                 aborted = False
                 for t_idx in range(tabs_count):
                     if self._closing_event.is_set() or (u32.GetAsyncKeyState(0x1B) & 0x8000) or not is_poe2_foreground():
@@ -2932,7 +2965,12 @@ class PoE2HelperApp:
                                 continue
                             seen_nonstackable.add(raw)
 
-                        parsed = parse_stash_clipboard(raw, skip_gems=skip_gems, skip_currency=skip_currency)
+                        parsed = parse_stash_clipboard(
+                            raw,
+                            skip_gems=skip_gems,
+                            skip_currency=skip_currency,
+                            min_waystone_tier=min_waystone_tier,
+                        )
                         slot_tag = f"slot_{t_idx}_{s_idx}"
                         if not parsed:
                             slot_results.append((cx, cy, "#E74C3C"))
@@ -2940,11 +2978,17 @@ class PoE2HelperApp:
                                 _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#E74C3C", tg))
                             continue
                         name, qty, _ic = parsed
+                        wt = extract_waystone_tier(raw) if "waystone" in (_ic + name).lower() else None
+                        row_i, col_i = slot_row_col(cx, cy, bbox, grid_n=24 if len(pts) > 144 else 12)
+                        loc_str = f"Zakł. {t_idx + 1}, R{row_i}/K{col_i}"
                         info = self.market.parse_and_price_line(f"{qty}x {name}")
                         if info:
                             entry = totals.setdefault(name, {"qty": 0, "div": 0.0})
                             entry["qty"] += qty
-                            entry["div"] += float(info["total_div"])
+                            item_div = float(info["total_div"])
+                            entry["div"] += item_div
+                            if item_div >= 0.15 or (wt is not None and wt >= 15):
+                                valuable_locs.append((item_div, f"[{loc_str}] {name} — {self.market.format_price(item_div)}"))
                             slot_results.append((cx, cy, "#2ECC71"))
                             if self.local_debug:
                                 _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#2ECC71", tg))
@@ -2971,7 +3015,7 @@ class PoE2HelperApp:
                                     slot_results.append((cx, cy, "#F39C12"))
                                     if self.local_debug:
                                         _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#F39C12", tg))
-                                    retry_queue.append({"name": name, "qty": qty, "raw": raw, "tag": slot_tag, "tab": t_idx})
+                                    retry_queue.append({"name": name, "qty": qty, "raw": raw, "tag": slot_tag, "tab": t_idx, "loc": loc_str, "wt": wt})
                                     _safe_ui(lambda nm=name, qn=len(retry_queue): on_progress(f"⏸ Kolejka 429 ({qn} czeka): odłożono {nm}"))
                             else:
                                 _safe_ui(lambda si=s_idx + 1, n=len(pts), nm=name: on_progress(f"📡 [{si}/{n}] Odpytuję PoE Trade: {nm}..."))
@@ -2979,7 +3023,10 @@ class PoE2HelperApp:
                                 if dval is not None:
                                     entry = totals.setdefault(f"{name} [Trade]", {"qty": 0, "div": 0.0})
                                     entry["qty"] += qty
-                                    entry["div"] += dval * qty
+                                    item_div = dval * qty
+                                    entry["div"] += item_div
+                                    if item_div >= 0.15 or (wt is not None and wt >= 15):
+                                        valuable_locs.append((item_div, f"[{loc_str}] {name} — {self.market.format_price(item_div)}"))
                                     slot_results.append((cx, cy, "#2ECC71"))
                                     if self.local_debug:
                                         _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#2ECC71", tg))
@@ -2992,7 +3039,7 @@ class PoE2HelperApp:
                                         slot_results.append((cx, cy, "#F39C12"))
                                         if self.local_debug:
                                             _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#F39C12", tg))
-                                        retry_queue.append({"name": name, "qty": qty, "raw": raw, "tag": slot_tag, "tab": t_idx})
+                                        retry_queue.append({"name": name, "qty": qty, "raw": raw, "tag": slot_tag, "tab": t_idx, "loc": loc_str, "wt": wt})
                                         _safe_ui(lambda nm=name, qn=len(retry_queue): on_progress(f"⚠ PoE Trade: limit 429 przy {nm} (kolejka: {qn})"))
                                     else:
                                         slot_results.append((cx, cy, "#E74C3C"))
@@ -3035,7 +3082,7 @@ class PoE2HelperApp:
                         break
 
                 status_prefix = "Przerwano (Esc) • " if aborted else ""
-                summary, lines = self._format_stash_report(totals, unpriced, reasons, prefix=status_prefix)
+                summary, lines = self._format_stash_report(totals, unpriced, reasons, prefix=status_prefix, valuable_locs=valuable_locs)
                 self._save_stash_cache(summary, lines)
                 self._save_stash_retry_queue([{"name": q["name"], "qty": q["qty"], "raw": q["raw"]} for q in retry_queue])
                 _safe_ui(lambda s=summary, ln=lines: on_done(s, ln))
@@ -3080,7 +3127,10 @@ class PoE2HelperApp:
                             if dval is not None:
                                 entry = totals.setdefault(f"{item_q['name']} [Trade]", {"qty": 0, "div": 0.0})
                                 entry["qty"] += item_q["qty"]
-                                entry["div"] += dval * item_q["qty"]
+                                item_div = dval * item_q["qty"]
+                                entry["div"] += item_div
+                                if (item_div >= 0.15 or (item_q.get("wt") is not None and item_q["wt"] >= 15)) and item_q.get("loc"):
+                                    valuable_locs.append((item_div, f"[{item_q['loc']}] {item_q['name']} — {self.market.format_price(item_div)}"))
                                 if item_q["name"] in unpriced:
                                     unpriced.remove(item_q["name"])
                                 if self.local_debug:
@@ -3101,6 +3151,7 @@ class PoE2HelperApp:
                             s_stop, l_stop = self._format_stash_report(
                                 totals, unpriced, reasons,
                                 prefix=f"⏸ Limit PoE Trade (429) utrzymuje się (zrobiono {done_cnt}/{total_retry}, czeka {len(rem)}) • ",
+                                valuable_locs=valuable_locs,
                             )
                             self._save_stash_retry_queue([{"name": q["name"], "qty": q["qty"], "raw": q["raw"]} for q in rem])
                             self._save_stash_cache(s_stop, l_stop)
@@ -3111,6 +3162,7 @@ class PoE2HelperApp:
                         s2, l2 = self._format_stash_report(
                             totals, unpriced, reasons,
                             prefix=f"Ponawianie 429 (zrobiono {done_cnt}/{total_retry}, czeka {len(rem)}) • " if rem else "",
+                            valuable_locs=valuable_locs,
                         )
                         self._save_stash_cache(s2, l2)
                         _safe_ui(lambda s=s2, ln=l2: on_done(s, ln))

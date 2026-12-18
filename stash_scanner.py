@@ -150,7 +150,33 @@ def detect_occupied_points(
     return [(x1 + px, y1 + py) for px, py in filtered]
 
 
-def parse_stash_clipboard(text: str, skip_gems: bool = True, skip_currency: bool = True) -> tuple[str, int, str] | None:
+def extract_waystone_tier(text: str) -> int | None:
+    """Wyciąga tier Waystone'a (np. 15 lub 16) z tekstu Ctrl+C."""
+    m = re.search(r"^Waystone Tier:\s*(\d+)", text, re.MULTILINE | re.IGNORECASE)
+    if m:
+        return int(m.group(1))
+    m2 = re.search(r"\(Tier\s*(\d+)\)", text, re.IGNORECASE)
+    if m2:
+        return int(m2.group(1))
+    return None
+
+
+def slot_row_col(cx: int, cy: int, bbox: tuple[int, int, int, int], grid_n: int = 12) -> tuple[int, int]:
+    """Zwraca 1-indeksowaną pozycję (rząd, kolumna) w siatce Stasha."""
+    x1, y1, x2, y2 = bbox
+    cw = max(1.0, (x2 - x1) / float(grid_n))
+    ch = max(1.0, (y2 - y1) / float(grid_n))
+    col = max(1, min(grid_n, int((cx - x1) // cw) + 1))
+    row = max(1, min(grid_n, int((cy - y1) // ch) + 1))
+    return row, col
+
+
+def parse_stash_clipboard(
+    text: str,
+    skip_gems: bool = True,
+    skip_currency: bool = True,
+    min_waystone_tier: int = 15,
+) -> tuple[str, int, str] | None:
     """
     Parsuje opis przedmiotu ze Stasha (Ctrl+C).
     Zwraca (nazwa_do_wyceny, ilość, item_class) albo None jeśli pominięty / nie-przedmiot.
@@ -163,6 +189,10 @@ def parse_stash_clipboard(text: str, skip_gems: bool = True, skip_currency: bool
         return None
     if skip_currency and ("currency" in ic_low and "socketable" not in ic_low and "rune" not in item.base_type.lower() and "essence" not in item.base_type.lower()):
         return None
+    if min_waystone_tier > 1 and ("waystone" in ic_low or "waystone" in item.base_type.lower()):
+        wt = extract_waystone_tier(text)
+        if wt is not None and wt < min_waystone_tier:
+            return None
 
     qty = 1
     m = re.search(r"^Stack Size:\s*(\d+)\s*/", text, re.MULTILINE | re.IGNORECASE)
