@@ -197,6 +197,8 @@ class PoE2HelperApp:
         self.market = MarketDatabase()
         self.stat_db = StatDatabase()
         self.item_hotkey_down = False
+        self.stash_hotkey_down = False
+        self.scanning_stash = False
         self._item_price_win = None
         self.ocr_engine = None
         self.ocr_lock = threading.Lock()
@@ -2265,73 +2267,166 @@ class PoE2HelperApp:
         ev.wait(timeout=0.5)
         return res[0]
 
-    def _start_stash_scan(self, tabs_count: int, skip_gems: bool, skip_currency: bool, on_progress, on_done) -> None:
+    def _price_stash_item_on_trade(self, raw: str, trade_alive: bool) -> tuple[float, str] | None:
+        """Wycenia pojedynczy Unique / Rare / Jewel / Tablet ze Stasha przez PoE Trade (z cache)."""
+        if not trade_alive:
+            return None
+        item = parse_poe2_clipboard(raw)
+        if not item:
+            return None
+        rl = item.rarity.lower()
+        if rl not in ("unique", "rare", "magic"):
+            return None
+        # Klucz cache: dla Uników nazwa, dla Rare/Magic hash modów
+        if rl == "unique":
+            ckey = f"u:{item.name}:{item.base_type}"
+        else:
+            mods_sig = "|".join(f"{m.template}:{m.min_val}" for m in item.mods if m.selected)
+            if not mods_sig:
+                return None
+            ckey = f"r:{item.item_class}:{mods_sig}"
+
+        now = time.time()
+        if ckey in self.trade_cache and now - self.trade_cache[ckey][0] < 1800:
+            _, dval, pstr = self.trade_cache[ckey]
+            return dval, pstr
+
+        if rl != "unique" and not self.stat_db.loaded:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{self.trade_port}/stats", timeout=10) as r:
+                    sdata = json.loads(r.read().decode("utf-8"))
+                if isinstance(sdata, dict) and sdata.get("result"):
+                    self.stat_db.load_from_trade_json(sdata)
+            except Exception:
+                return None
+
+        filters: list[tuple[str, float | None]] = []
+        if rl != "unique":
+            for m in item.mods:
+                if not m.selected:
+                    continue
+                sid = m.stat_id or self.stat_db.match_mod(m)
+                if sid:
+                    filters.append((sid, m.min_val))
+            if not filters:
+                return None
+
+        try:
+            payload = build_trade_query(item, filters)
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{self.trade_port}/search_raw",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=10) as r:
+                res = json.loads(r.read().decode("utf-8"))
+            prices = [p for p in (res.get("prices") or []) if isinstance(p, dict) and p.get("amount") is not None and p.get("currency")]
+            if not prices:
+                return None
+            dval = self.market.trade_price_to_div(float(prices[0]["amount"]), str(prices[0]["currency"]))
+            pstr = self.market.format_price(dval)
+            self.trade_cache[ckey] = (now, dval, pstr)
+            self._save_trade_cache()
+            time.sleep(0.45)
+            return dval, pstr
+        except Exception:
+            return None
+
+    def _start_stash_scan(self, tabs_count: int, skip_gems: bool, skip_currency: bool, use_trade: bool, on_progress, on_done) -> None:
+        if self.scanning_stash:
+            return
+        self.scanning_stash = True
         bbox = tuple(self.cfg.get("stash_bbox") or [int(self.sw * 0.01), int(self.sh * 0.13), int(self.sw * 0.34), int(self.sh * 0.70)])
 
         def worker():
-            u32 = ctypes.windll.user32
-            # Daj użytkownikowi 2s na przełączenie do PoE 2 (lub poczekaj aż PoE 2 będzie aktywne)
-            for sec in range(20):
-                if u32.GetAsyncKeyState(0x1B) & 0x8000:
-                    self.root.after(0, lambda: on_done("Przerwano (Esc).", []))
-                    return
-                if is_poe2_foreground():
-                    break
-                time.sleep(0.1)
+            try:
+                u32 = ctypes.windll.user32
+                for _sec in range(25):
+                    if u32.GetAsyncKeyState(0x1B) & 0x8000:
+                        self.root.after(0, lambda: on_done("Przerwano (Esc).", []))
+                        return
+                    if is_poe2_foreground():
+                        break
+                    time.sleep(0.1)
 
-            totals: dict[str, dict] = {}
-            aborted = False
-            for t_idx in range(tabs_count):
-                if (u32.GetAsyncKeyState(0x1B) & 0x8000) or not is_poe2_foreground():
-                    aborted = True
-                    break
-                grab = ImageGrab.grab(bbox=bbox, all_screens=True).convert("RGB")
-                pts = detect_occupied_points(grab, bbox)
-                self.root.after(0, lambda ti=t_idx + 1, n=len(pts): on_progress(f"Zakładka {ti}/{tabs_count}: znaleziono {n} slotów..."))
-                prev_raw = ""
-                for s_idx, (cx, cy) in enumerate(pts):
+                trade_alive = use_trade and self._is_trade_bridge_alive()
+                totals: dict[str, dict] = {}
+                unpriced: list[str] = []
+                aborted = False
+                for t_idx in range(tabs_count):
                     if (u32.GetAsyncKeyState(0x1B) & 0x8000) or not is_poe2_foreground():
                         aborted = True
                         break
-                    u32.SetCursorPos(int(cx), int(cy))
-                    time.sleep(0.035)
-                    u32.keybd_event(0x11, 0, 0, 0)
-                    u32.keybd_event(0x43, 0, 0, 0)
-                    u32.keybd_event(0x43, 0, 2, 0)
-                    u32.keybd_event(0x11, 0, 2, 0)
-                    time.sleep(0.045)
-                    raw = self._read_clipboard_sync()
-                    if not raw or raw == prev_raw:
-                        continue
-                    prev_raw = raw
-                    parsed = parse_stash_clipboard(raw, skip_gems=skip_gems, skip_currency=skip_currency)
-                    if not parsed:
-                        continue
-                    name, qty, _ic = parsed
-                    info = self.market.parse_and_price_line(f"{qty}x {name}")
-                    if info:
-                        entry = totals.setdefault(name, {"qty": 0, "div": 0.0})
-                        entry["qty"] += qty
-                        entry["div"] += float(info["total_div"])
-                    if (s_idx + 1) % 6 == 0:
-                        self.root.after(0, lambda ti=t_idx + 1, si=s_idx + 1, n=len(pts): on_progress(f"Zakładka {ti}/{tabs_count} • Slot {si}/{n}"))
-                if aborted or t_idx + 1 >= tabs_count:
-                    break
-                # Przejdź do kolejnej zakładki strzałką w prawo
-                u32.keybd_event(0x27, 0, 0, 0)
-                u32.keybd_event(0x27, 0, 2, 0)
-                time.sleep(0.28)
+                    grab = ImageGrab.grab(bbox=bbox, all_screens=True).convert("RGB")
+                    pts = detect_occupied_points(grab, bbox)
+                    self.root.after(0, lambda ti=t_idx + 1, n=len(pts): on_progress(f"Zakładka {ti}/{tabs_count}: wykryto {n} slotów..."))
+                    seen_nonstackable: set[str] = set()
+                    prev_raw = ""
+                    for s_idx, (cx, cy) in enumerate(pts):
+                        if (u32.GetAsyncKeyState(0x1B) & 0x8000) or not is_poe2_foreground():
+                            aborted = True
+                            break
+                        u32.SetCursorPos(int(cx), int(cy))
+                        time.sleep(0.035)
+                        u32.keybd_event(0x11, 0, 0, 0)
+                        u32.keybd_event(0x43, 0, 0, 0)
+                        u32.keybd_event(0x43, 0, 2, 0)
+                        u32.keybd_event(0x11, 0, 2, 0)
+                        time.sleep(0.045)
+                        raw = self._read_clipboard_sync()
+                        if not raw or raw == prev_raw:
+                            continue
+                        prev_raw = raw
+                        # Nie skanuj 2 razy wieloslotowych itemów (np. broń 2x4, zbroja 2x3)
+                        if "Stack Size:" not in raw:
+                            if raw in seen_nonstackable:
+                                continue
+                            seen_nonstackable.add(raw)
 
-            sum_div = sum(v["div"] for v in totals.values())
-            sorted_items = sorted(totals.items(), key=lambda kv: kv[1]["div"], reverse=True)
-            lines = [
-                f"{v['qty']:>4}x {k:<32} {self.market.format_price(v['div'])}"
-                for k, v in sorted_items
-            ]
-            status_prefix = "Przerwano (Esc) • " if aborted else ""
-            summary = f"{status_prefix}💰 Suma Stasha: {self.market.format_price(sum_div)} ({sum_div:.2f} div, {len(sorted_items)} typów)"
-            self._save_stash_cache(summary, lines)
-            self.root.after(0, lambda: on_done(summary, lines))
+                        parsed = parse_stash_clipboard(raw, skip_gems=skip_gems, skip_currency=skip_currency)
+                        if not parsed:
+                            continue
+                        name, qty, _ic = parsed
+                        info = self.market.parse_and_price_line(f"{qty}x {name}")
+                        if info:
+                            entry = totals.setdefault(name, {"qty": 0, "div": 0.0})
+                            entry["qty"] += qty
+                            entry["div"] += float(info["total_div"])
+                        elif use_trade:
+                            t_res = self._price_stash_item_on_trade(raw, trade_alive)
+                            if t_res:
+                                dval, _pstr = t_res
+                                entry = totals.setdefault(f"{name} [Trade]", {"qty": 0, "div": 0.0})
+                                entry["qty"] += qty
+                                entry["div"] += dval * qty
+                            else:
+                                unpriced.append(name)
+                        else:
+                            unpriced.append(name)
+                        if (s_idx + 1) % 5 == 0:
+                            self.root.after(0, lambda ti=t_idx + 1, si=s_idx + 1, n=len(pts): on_progress(f"Zakładka {ti}/{tabs_count} • Slot {si}/{n}"))
+                    if aborted or t_idx + 1 >= tabs_count:
+                        break
+                    u32.keybd_event(0x27, 0, 0, 0)
+                    u32.keybd_event(0x27, 0, 2, 0)
+                    time.sleep(0.28)
+
+                sum_div = sum(v["div"] for v in totals.values())
+                sorted_items = sorted(totals.items(), key=lambda kv: kv[1]["div"], reverse=True)
+                lines = [
+                    f"{v['qty']:>4}x {k:<32} {self.market.format_price(v['div'])}"
+                    for k, v in sorted_items
+                ]
+                if unpriced:
+                    lines.append("")
+                    lines.append(f"--- Niewycenione ({len(unpriced)}): {', '.join(unpriced[:15])}{'...' if len(unpriced) > 15 else ''} ---")
+                status_prefix = "Przerwano (Esc) • " if aborted else ""
+                summary = f"{status_prefix}💰 Suma Stasha: {self.market.format_price(sum_div)} ({sum_div:.2f} div, {len(sorted_items)} wycenionych)"
+                self._save_stash_cache(summary, lines)
+                self.root.after(0, lambda: on_done(summary, lines))
+            finally:
+                self.scanning_stash = False
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -2370,6 +2465,15 @@ class PoE2HelperApp:
                 self._trigger_item_price_check()
             elif not ipressed:
                 self.item_hotkey_down = False
+
+            # F7 działa wyłącznie gdy otwarte jest okno Skanera Stasha
+            if getattr(self, "_stash_win", None) and self._stash_win.winfo_exists():
+                f7 = bool(u32.GetAsyncKeyState(0x76) & 0x8000)
+                if f7 and not self.stash_hotkey_down:
+                    self.stash_hotkey_down = True
+                    self._stash_win._start()
+                elif not f7:
+                    self.stash_hotkey_down = False
         except Exception as e:
             self._log(f"[Skrót] Błąd pętli skrótów: {e}")
 

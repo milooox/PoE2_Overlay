@@ -467,7 +467,7 @@ class StashScannerWindow(ctk.CTkToplevel):
         ).pack(side="right")
 
         r2 = ctk.CTkFrame(top, fg_color="transparent")
-        r2.pack(fill="x", padx=12, pady=(0, 10))
+        r2.pack(fill="x", padx=12, pady=(0, 6))
         self.var_skip_gems = tk.BooleanVar(value=True)
         self.var_skip_cur = tk.BooleanVar(value=True)
         ctk.CTkCheckBox(
@@ -479,8 +479,17 @@ class StashScannerWindow(ctk.CTkToplevel):
             fg_color=THEME["BTN_PRIMARY"], border_color=THEME["BORDER_SUBTLE"], font=("Segoe UI", 11),
         ).pack(side="left")
 
+        r3 = ctk.CTkFrame(top, fg_color="transparent")
+        r3.pack(fill="x", padx=12, pady=(0, 10))
+        self.var_use_trade = tk.BooleanVar(value=True)
+        ctk.CTkCheckBox(
+            r3, text="Wyceniaj też Uniki / Rare / Jewele / Tablety przez PoE Trade",
+            variable=self.var_use_trade,
+            fg_color=THEME["BTN_PRIMARY"], border_color=THEME["BORDER_SUBTLE"], font=("Segoe UI", 10),
+        ).pack(side="left")
+
         self.btn_start = ctk.CTkButton(
-            self, text="▶ Skanuj otwarty Stash (przerwij: Esc)", height=38, corner_radius=10,
+            self, text="▶ Skanuj otwarty Stash (F7 / przerwij: Esc)", height=38, corner_radius=10,
             fg_color=THEME["BTN_PRIMARY"], hover_color=THEME["BTN_PRIMARY_HOVER"],
             font=("Segoe UI", 12, "bold"), command=self._start,
         )
@@ -504,15 +513,18 @@ class StashScannerWindow(ctk.CTkToplevel):
             self._on_done(s_sum, s_lines)
 
     def _start(self) -> None:
+        if getattr(self.app, "scanning_stash", False):
+            return
         try:
             cnt = max(1, min(30, int(self.var_tabs.get().strip() or "1")))
         except ValueError:
             cnt = 1
-        self.btn_start.configure(state="disabled", text="⏳ Przełącz na PoE 2 (2s) / Esc przerywa...")
+        self.btn_start.configure(state="disabled", text="⏳ Skanowanie... (Esc przerywa)")
         self.app._start_stash_scan(
             tabs_count=cnt,
             skip_gems=bool(self.var_skip_gems.get()),
             skip_currency=bool(self.var_skip_cur.get()),
+            use_trade=bool(self.var_use_trade.get()),
             on_progress=self._on_progress,
             on_done=self._on_done,
         )
@@ -524,7 +536,7 @@ class StashScannerWindow(ctk.CTkToplevel):
     def _on_done(self, total_str: str, lines: list[str]) -> None:
         if not self.winfo_exists():
             return
-        self.btn_start.configure(state="normal", text="▶ Skanuj otwarty Stash (przerwij: Esc)")
+        self.btn_start.configure(state="normal", text="▶ Skanuj otwarty Stash (F7 / przerwij: Esc)")
         self.lbl_status.configure(text=total_str, text_color=THEME["TIER_A"])
         self.list_box.configure(state="normal")
         self.list_box.delete("1.0", "end")
