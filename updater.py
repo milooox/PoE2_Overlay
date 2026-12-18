@@ -4,8 +4,18 @@ import re
 import shutil
 import subprocess
 import sys
+import urllib.parse
 import urllib.request
 import zipfile
+
+_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_ALLOWED_DL_HOSTS = {
+    "github.com",
+    "api.github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+    "codeload.github.com",
+}
 
 
 def parse_ver(v: str) -> tuple[int, ...]:
@@ -13,8 +23,31 @@ def parse_ver(v: str) -> tuple[int, ...]:
     return tuple(nums) if nums else (0,)
 
 
+def _validate_github_url(url: str) -> None:
+    parsed = urllib.parse.urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or host not in _ALLOWED_DL_HOSTS:
+        raise RuntimeError(f"Niedozwolony adres pobierania: {parsed.scheme}://{host}")
+
+
+def _safe_extract_zip(zf: zipfile.ZipFile, dest_dir: str) -> None:
+    dest_real = os.path.realpath(dest_dir)
+    os.makedirs(dest_real, exist_ok=True)
+    for info in zf.infolist():
+        # Odrzuć symlinki (Unix mode 0o120000) oraz ścieżki wychodzące poza dest_dir (Zip Slip)
+        if (info.external_attr >> 16) & 0o170000 == 0o120000:
+            continue
+        target = os.path.realpath(os.path.join(dest_real, info.filename))
+        if target != dest_real and not target.startswith(dest_real + os.sep):
+            raise RuntimeError(f"Niebezpieczna ścieżka w archiwum ZIP: {info.filename}")
+        zf.extract(info, dest_real)
+
+
 def fetch_latest_release(repo: str, current_version: str) -> tuple[str | None, str | None]:
     """Zwraca (tag, dl_url) jeśli dostępna nowsza wersja niż current_version, inaczej (None, None)."""
+    repo = repo.strip()
+    if not _REPO_RE.match(repo):
+        raise RuntimeError("Niepoprawny format repozytorium GitHub.")
     api_url = f"https://api.github.com/repos/{repo}/releases/latest"
     req = urllib.request.Request(api_url, headers={"User-Agent": "PoE2-Helper-Updater"})
     with urllib.request.urlopen(req, timeout=10) as resp:
@@ -34,10 +67,16 @@ def fetch_latest_release(repo: str, current_version: str) -> tuple[str | None, s
         dl_url = rel.get("zipball_url")
     if not dl_url:
         raise RuntimeError("Wydanie nie zawiera pliku ZIP.")
-    return tag, dl_url
+    _validate_github_url(str(dl_url))
+    return tag, str(dl_url)
 
 
 def download_and_prepare_update(app_dir: str, dl_url: str, entry_script: str) -> None:
+    _validate_github_url(dl_url)
+    for p in (app_dir, entry_script):
+        if any(ch in p for ch in ('"', "&", "|", ">", "<", "\n", "\r", "%")):
+            raise RuntimeError("Ścieżka aplikacji zawiera niedozwolone znaki.")
+
     upd_dir = os.path.join(app_dir, "_update_tmp")
     if os.path.isdir(upd_dir):
         shutil.rmtree(upd_dir, ignore_errors=True)
@@ -50,7 +89,7 @@ def download_and_prepare_update(app_dir: str, dl_url: str, entry_script: str) ->
 
     ext_dir = os.path.join(upd_dir, "ext")
     with zipfile.ZipFile(zip_path, "r") as zf:
-        zf.extractall(ext_dir)
+        _safe_extract_zip(zf, ext_dir)
 
     entries = os.listdir(ext_dir)
     src_dir = ext_dir

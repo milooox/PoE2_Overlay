@@ -88,6 +88,9 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
             self.wfile.write(raw)
 
         def do_GET(self):
+            if self.headers.get("Origin") or self.headers.get("Sec-Fetch-Site") == "cross-site":
+                self._send_json({"error": "Forbidden"}, 403)
+                return
             parsed = urllib.parse.urlparse(self.path)
             if parsed.path == "/ping":
                 self._send_json({"ok": True})
@@ -132,9 +135,7 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
     try:
         webview.start(private_mode=False, storage_path=storage_dir, gui="edgechromium")
     except Exception as e:
-        err_path = os.path.join(os.path.dirname(storage_dir), "trade_bridge_error.log")
-        with open(err_path, "w", encoding="utf-8") as ef:
-            ef.write(f"WebView2 error: {e}\n")
+        print(f"WebView2 error: {e}", file=sys.stderr)
         raise
 
 
