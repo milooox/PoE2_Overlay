@@ -12,6 +12,8 @@ class RuneScanner:
         self.threshold = float(threshold)
         self.builtin_b64 = builtin_b64 or {}
         self.templates: dict[str, np.ndarray] = {}
+        self._precomputed: list[tuple[str, np.ndarray, float, np.ndarray | None]] = []
+        self._precomputed_keys: tuple[str, ...] = ()
         self.reload_templates()
 
     def reload_templates(self) -> dict[str, np.ndarray]:
@@ -35,7 +37,24 @@ class RuneScanner:
                 except Exception:
                     pass
         self.templates = loaded
+        self._rebuild_precomputed()
         return loaded
+
+    def _rebuild_precomputed(self) -> None:
+        pre: list[tuple[str, np.ndarray, float, np.ndarray | None]] = []
+        for rname, r_arr in self.templates.items():
+            r_norm = r_arr - r_arr.mean()
+            r_denom = float(np.sqrt(np.sum(r_norm ** 2)))
+            if r_denom < 1e-6:
+                continue
+            tmpl_28 = None
+            if r_arr.shape == (32, 32):
+                t28 = r_arr[2:30, 2:30].astype(np.float32)
+                if t28.std() > 1e-4:
+                    tmpl_28 = t28
+            pre.append((rname, r_norm, r_denom, tmpl_28))
+        self._precomputed = pre
+        self._precomputed_keys = tuple(self.templates.keys())
 
     @staticmethod
     def slot_has_rune(mid: np.ndarray, gx: np.ndarray, sx: int, ex: int, bg_lum: float) -> tuple[bool, float]:
@@ -67,20 +86,16 @@ class RuneScanner:
         if t_denom < 1e-6:
             return None, 0.0, None
 
+        if self._precomputed_keys != tuple(self.templates.keys()):
+            self._rebuild_precomputed()
         t_pad = np.pad(tile_arr.astype(np.float32), 2, mode="edge")
         best_name = None
         best_score = -1.0
-        for rname, r_arr in self.templates.items():
-            r_norm = r_arr - r_arr.mean()
-            r_denom = float(np.sqrt(np.sum(r_norm ** 2))) * t_denom
-            if r_denom < 1e-6:
-                continue
-            score = float(np.sum(t_norm * r_norm) / r_denom)
-            if r_arr.shape == (32, 32):
-                tmpl = r_arr[2:30, 2:30].astype(np.float32)
-                if tmpl.std() > 1e-4:
-                    res = cv2.matchTemplate(t_pad, tmpl, cv2.TM_CCOEFF_NORMED)
-                    score = max(score, float(res.max()))
+        for rname, r_norm, r_denom, tmpl_28 in self._precomputed:
+            score = float(np.sum(t_norm * r_norm) / (r_denom * t_denom))
+            if tmpl_28 is not None:
+                res = cv2.matchTemplate(t_pad, tmpl_28, cv2.TM_CCOEFF_NORMED)
+                score = max(score, float(res.max()))
             if score > best_score:
                 best_score = score
                 best_name = rname

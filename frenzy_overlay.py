@@ -168,6 +168,7 @@ class PoE2HelperApp:
     def __init__(self) -> None:
         enable_dpi_awareness()
         self.app_dir = get_app_dir()
+        self.local_debug = (not getattr(sys, "frozen", False)) and os.path.exists(os.path.join(self.app_dir, ".local_debug"))
         self.config_path = os.path.join(self.app_dir, "config.json")
         self.custom_tpl_path = os.path.join(self.app_dir, "custom_frenzy.png")
         self.runes_dir = os.path.join(self.app_dir, "runes")
@@ -240,6 +241,7 @@ class PoE2HelperApp:
         self.root.after(70, self._poll_hotkeys)
         self.root.after(1200, self._maybe_autostart_trade_bridge)
         self.root.after(2000, lambda: self._check_update_async(silent=True))
+        self.root.after(2500, lambda: threading.Thread(target=self._get_ocr, daemon=True).start())
         if self.cfg.get("last_seen_version") != APP_VERSION:
             self.cfg["last_seen_version"] = APP_VERSION
             self._save_config()
@@ -1774,6 +1776,21 @@ class PoE2HelperApp:
     def _match_rune_tile(self, tile_arr: np.ndarray) -> tuple[str | None, float, str | None]:
         return self._get_scanner().match_tile(tile_arr)
 
+    def _show_exp_loader(self, bbox: tuple[int, int, int, int]) -> None:
+        x1, y1, _x2, _y2 = bbox
+        self.exp_ov.geometry(f"156x30+{x1 + 10}+{y1 + 8}")
+        try:
+            self.exp_ov.attributes("-alpha", 0.90)
+        except Exception:
+            pass
+        self.exp_canvas.delete("all")
+        self.exp_canvas.create_rectangle(1, 1, 154, 28, fill=THEME["BG_ROOT"], outline="#2B3245")
+        self.exp_canvas.create_rectangle(1, 1, 5, 28, fill=THEME["TIER_S"], outline=THEME["TIER_S"])
+        self.exp_canvas.create_text(13, 14, text="⏳ Skanowanie...", fill=THEME["TIER_S"], anchor="w", font=("Segoe UI Semibold", 9))
+        self.exp_ov.deiconify()
+        set_click_through(self.exp_hwnd, True)
+        self.exp_ov_visible = True
+
     def _trigger_exp_scan(self) -> None:
         if self.scanning_exp:
             return
@@ -1783,7 +1800,7 @@ class PoE2HelperApp:
             # Ukrywamy nakładkę przed zrzutem, żeby skaner nie czytał własnych etykiet
             self.exp_ov.withdraw()
             self.root.update_idletasks()
-            time.sleep(0.06)
+            time.sleep(0.05)
             grab = ImageGrab.grab(bbox=bbox, all_screens=True).convert("RGB")
             self.exp_ref_thumb = np.asarray(grab.convert("L").resize((64, 64), Image.Resampling.BILINEAR), dtype=np.float32)
             self.exp_ref_bbox = bbox
@@ -1792,13 +1809,16 @@ class PoE2HelperApp:
             self.scanning_exp = False
             return
 
+        self._show_exp_loader(bbox)
         self._log("Skanowanie Ekspedycji, Run i PoE Trade...")
 
         def worker():
             try:
+                t0 = time.perf_counter()
                 ocr = self._get_ocr()
                 arr = np.asarray(grab)
                 res, _ = ocr(arr)
+                t_ocr = time.perf_counter()
                 priced = []
                 unknown = []
                 rune_boxes = []
@@ -1854,15 +1874,31 @@ class PoE2HelperApp:
                                 "category": "PoE Trade (live)",
                                 "rect": rect,
                             })
-                            time.sleep(0.35)
+                            time.sleep(0.15)
                         else:
                             unknown.append({"kind": "trade", "name": t_clean, "price_str": "Sprawdź Trade", "category": "Rynek / Trade", "total_div": -1.0, "rect": rect})
                             diag_lines.append(f"OCR [{score:.2f}] '{t_clean}' -> BRAK CENY (Rynek / Trade)")
 
+                t_done = time.perf_counter()
+                diag_lines.append(
+                    f"--- TIMING: OCR={(t_ocr - t0)*1000:.0f}ms | Total={(t_done - t0)*1000:.0f}ms | priced={len(priced)} | runes={len(rune_boxes)} ---"
+                )
+                if self.local_debug:
+                    try:
+                        sdir = os.path.join(self.app_dir, "scan_logs")
+                        os.makedirs(sdir, exist_ok=True)
+                        ts = time.strftime("%Y%m%d_%H%M%S")
+                        grab.save(os.path.join(sdir, f"exp_{ts}.png"))
+                        with open(os.path.join(sdir, "scan_debug.log"), "a", encoding="utf-8") as lf:
+                            lf.write("\n".join(diag_lines) + "\n\n")
+                    except Exception:
+                        pass
+
                 priced.sort(key=lambda x: x["total_div"], reverse=True)
                 self.root.after(0, lambda: self._show_exp_results(bbox, priced, unknown, rune_boxes, trade_alive))
             except Exception as e:
-                self.root.after(0, lambda: self._log(f"[Ekspedycja Błąd] {e}"))
+                self.root.after(0, self._hide_exp_overlay)
+                self.root.after(0, lambda err=str(e): self._log(f"[Ekspedycja Błąd] {err}"))
             finally:
                 self.scanning_exp = False
 

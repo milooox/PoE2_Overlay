@@ -13,6 +13,7 @@ custom_frenzy.png
 overlay.log
 *.log
 scan_logs/
+.local_debug
 trade_session/
 # Domyślne wzorce run trzymamy w repozytorium
 _update_tmp/

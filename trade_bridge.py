@@ -1,22 +1,153 @@
+import base64
+import ctypes
+import hashlib
 import http.server
 import json
 import os
+import shutil
+import socket
+import struct
+import subprocess
 import sys
 import threading
+import time
 import urllib.parse
-import webview
+import urllib.request
 
 TRADE_URL = "https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast"
 API_SEARCH = "/api/trade2/search/poe2/Conquerors%20of%20Wraeclast"
 
 
+def _unblock_pythonnet_dlls() -> None:
+    """Usuwa Zone.Identifier (Mark-of-the-Web) z bibliotek pythonnet po pobraniu ZIP-a z internetu."""
+    if os.name != "nt":
+        return
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    for root, _dirs, files in os.walk(base):
+        if "pythonnet" not in root.lower() and "clr_loader" not in root.lower():
+            continue
+        for fn in files:
+            if fn.lower().endswith(".dll"):
+                try:
+                    ctypes.windll.kernel32.DeleteFileW(os.path.join(root, fn) + ":Zone.Identifier")
+                except Exception:
+                    pass
+
+
+def _find_edge_exe() -> str | None:
+    for p in (
+        os.path.join(os.environ.get("ProgramFiles(x86)", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
+        os.path.join(os.environ.get("ProgramFiles", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
+        os.path.join(os.environ.get("LocalAppData", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
+    ):
+        if p and os.path.isfile(p):
+            return p
+    return shutil.which("msedge") or shutil.which("chrome")
+
+
+def _cdp_eval_js(cdp_port: int, expr: str) -> dict:
+    """Lekki klient CDP WebSocket (czysta biblioteka standardowa) jako fallback gdy pythonnet zawiedzie."""
+    with urllib.request.urlopen(f"http://127.0.0.1:{cdp_port}/json/list", timeout=3) as r:
+        targets = json.loads(r.read().decode("utf-8"))
+    ws_url = None
+    for t in targets:
+        if t.get("type") == "page" and "pathofexile.com" in str(t.get("url", "")):
+            ws_url = t.get("webSocketDebuggerUrl")
+            break
+    if not ws_url:
+        for t in targets:
+            if t.get("type") == "page":
+                ws_url = t.get("webSocketDebuggerUrl")
+                break
+    if not ws_url:
+        return {"error": "Brak otwartej karty PoE Trade w Edge"}
+
+    parsed = urllib.parse.urlparse(ws_url)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or cdp_port
+    path = parsed.path or "/"
+
+    sock = socket.create_connection((host, port), timeout=12)
+    try:
+        key = base64.b64encode(os.urandom(16)).decode("ascii")
+        req = (
+            f"GET {path} HTTP/1.1\r\n"
+            f"Host: {host}:{port}\r\n"
+            f"Upgrade: websocket\r\n"
+            f"Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\n"
+            f"Sec-WebSocket-Version: 13\r\n\r\n"
+        )
+        sock.sendall(req.encode("ascii"))
+        resp_buf = b""
+        while b"\r\n\r\n" not in resp_buf:
+            chunk = sock.recv(4096)
+            if not chunk:
+                return {"error": "CDP handshake failed"}
+            resp_buf += chunk
+
+        payload = json.dumps({
+            "id": 1,
+            "method": "Runtime.evaluate",
+            "params": {"expression": expr, "returnByValue": True},
+        }).encode("utf-8")
+
+        mask = os.urandom(4)
+        header = bytearray([0x81])
+        plen = len(payload)
+        if plen < 126:
+            header.append(0x80 | plen)
+        elif plen < 65536:
+            header.append(0x80 | 126)
+            header.extend(struct.pack("!H", plen))
+        else:
+            header.append(0x80 | 127)
+            header.extend(struct.pack("!Q", plen))
+        header.extend(mask)
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        sock.sendall(bytes(header) + masked)
+
+        def _recv_exact(n: int) -> bytes:
+            out = bytearray()
+            while len(out) < n:
+                c = sock.recv(n - len(out))
+                if not c:
+                    raise EOFError("WS closed")
+                out.extend(c)
+            return bytes(out)
+
+        while True:
+            b1, b2 = _recv_exact(2)
+            opcode = b1 & 0x0F
+            length = b2 & 0x7F
+            if length == 126:
+                length = struct.unpack("!H", _recv_exact(2))[0]
+            elif length == 127:
+                length = struct.unpack("!Q", _recv_exact(8))[0]
+            if b2 & 0x80:
+                _recv_exact(4)
+            data = _recv_exact(length)
+            if opcode == 0x8:
+                break
+            if opcode == 0x1:
+                msg = json.loads(data.decode("utf-8"))
+                if msg.get("id") == 1:
+                    val = msg.get("result", {}).get("result", {}).get("value")
+                    return val if isinstance(val, dict) else {"error": "Pusta odpowiedź z Trade"}
+        return {"error": "Brak odpowiedzi CDP"}
+    finally:
+        sock.close()
+
+
 def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) -> None:
     os.makedirs(storage_dir, exist_ok=True)
-    win_ref = {"win": None}
+    _unblock_pythonnet_dlls()
+    win_ref = {"win": None, "cdp_port": None}
 
     def js_lookup(name: str, gem_lvl: int | None = None) -> dict:
         win = win_ref["win"]
-        if win is None:
+        cdp_port = win_ref["cdp_port"]
+        if win is None and cdp_port is None:
             return {"error": "Brak okna WebView2"}
 
         # Używamy synchronicznego XMLHttpRequest wewnątrz zalogowanej sesji Edge WebView2
@@ -70,8 +201,10 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
         }})()
         """
         try:
-            res = win.evaluate_js(js)
-            return res if isinstance(res, dict) else {"error": "Pusta odpowiedź z Trade"}
+            if win is not None:
+                res = win.evaluate_js(js)
+                return res if isinstance(res, dict) else {"error": "Pusta odpowiedź z Trade"}
+            return _cdp_eval_js(cdp_port, js)
         except Exception as e:
             return {"error": str(e)}
 
@@ -117,26 +250,43 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
     server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
-    win = webview.create_window(
-        "PoE 2 Trade — Zaloguj się i zminimalizuj / schowaj",
-        TRADE_URL,
-        width=1100,
-        height=760,
-        hidden=not show_on_start,
-    )
-    win_ref["win"] = win
-
-    def on_closing():
-        # Zamiast zamykać proces, chowamy okno żeby sesja działała w tle
-        win.hide()
-        return False
-
-    win.events.closing += on_closing
     try:
+        import webview
+        win = webview.create_window(
+            "PoE 2 Trade — Zaloguj się i zminimalizuj / schowaj",
+            TRADE_URL,
+            width=1100,
+            height=760,
+            hidden=not show_on_start,
+        )
+        win_ref["win"] = win
+
+        def on_closing():
+            win.hide()
+            return False
+
+        win.events.closing += on_closing
         webview.start(private_mode=False, storage_path=storage_dir, gui="edgechromium")
     except Exception as e:
-        print(f"WebView2 error: {e}", file=sys.stderr)
-        raise
+        print(f"WebView2 fallback -> Edge CDP ({e})", file=sys.stderr)
+        win_ref["win"] = None
+        edge_exe = _find_edge_exe()
+        if not edge_exe:
+            raise RuntimeError(f"Brak WebView2/pythonnet oraz Microsoft Edge: {e}")
+        cdp_port = port + 1
+        win_ref["cdp_port"] = cdp_port
+        edge_profile = os.path.join(storage_dir, "EdgeCDP")
+        os.makedirs(edge_profile, exist_ok=True)
+        cmd = [
+            edge_exe,
+            f"--app={TRADE_URL}",
+            f"--user-data-dir={edge_profile}",
+            f"--remote-debugging-port={cdp_port}",
+            "--no-first-run",
+            "--no-default-browser-check",
+        ]
+        proc = subprocess.Popen(cmd)
+        proc.wait()
 
 
 if __name__ == "__main__":
