@@ -76,11 +76,10 @@ class SettingsWindow(ctk.CTkToplevel):
             fg_color=THEME["BTN_PRIMARY"], hover_color=THEME["BTN_PRIMARY_HOVER"],
             font=("Segoe UI", 11, "bold"), command=self.app._check_update_async,
         ).pack(side="left", padx=(0, 8))
-        self._btn_sec(row, "⚙ Zmień GitHub Repo", self.app._set_github_repo, width=165).pack(side="left")
+        self._btn_sec(row, f"✨ Co nowego (v{app_version})", self.app._show_changelog, width=175).pack(side="left")
 
-        repo = self.app.cfg.get("github_repo", "milooox/PoE2_Overlay")
         ctk.CTkLabel(
-            parent, text=f"Repozytorium: github.com/{repo}", font=("Consolas", 10), text_color=THEME["TEXT_MUTED"]
+            parent, text="Repozytorium: github.com/milooox/PoE2_Overlay", font=("Consolas", 10), text_color=THEME["TEXT_MUTED"]
         ).pack(anchor="w", padx=12, pady=(0, 12))
 
         ctk.CTkLabel(
@@ -197,3 +196,54 @@ class SettingsWindow(ctk.CTkToplevel):
         self._btn_sec(parent, "📁 Zmień folder filtrów PoE 2", self.app._choose_poe2_filters_dir, width=230).pack(anchor="w", padx=12, pady=(0, 8))
         self._btn_sec(parent, "📜 Wskaż plik Client.txt", self.app._choose_client_txt, width=230).pack(anchor="w", padx=12, pady=(0, 8))
         self._btn_sec(parent, "📍 Zaznacz obszar Quest Trackera (OCR)", self.app._select_quest_area, width=250).pack(anchor="w", padx=12)
+
+
+class ChangelogWindow(ctk.CTkToplevel):
+    """Elegancki komunikat z listą nowości po aktualizacji."""
+
+    def __init__(self, parent, version: str, sections: list[tuple[str, list[str]]]) -> None:
+        super().__init__(parent)
+        self.title(f"Co nowego w PoE2 Helper v{version}")
+        self.geometry("560x470")
+        self.resizable(False, False)
+        self.configure(fg_color=THEME["BG_ROOT"])
+        try:
+            self.attributes("-alpha", 0.96)
+        except Exception:
+            pass
+        enable_dark_titlebar(self)
+        self.transient(parent)
+        self.grab_set()
+        self.after(60, self.focus_force)
+
+        hdr = ctk.CTkFrame(self, fg_color=THEME["BG_CARD"], corner_radius=10, border_width=1, border_color=THEME["BORDER_SUBTLE"])
+        hdr.pack(fill="x", padx=16, pady=(14, 10))
+        ctk.CTkLabel(
+            hdr, text=f"✨ Zaktualizowano do wersji v{version}",
+            font=("Segoe UI", 15, "bold"), text_color=THEME["ACCENT_GOLD"],
+        ).pack(anchor="w", padx=14, pady=(10, 2))
+        ctk.CTkLabel(
+            hdr, text="Poniżej znajdziesz pełną listę nowości i poprawek:",
+            font=("Segoe UI", 11), text_color=THEME["TEXT_MUTED"],
+        ).pack(anchor="w", padx=14, pady=(0, 10))
+
+        body = ctk.CTkScrollableFrame(
+            self, fg_color=THEME["BG_CARD"], corner_radius=10, border_width=1, border_color=THEME["BORDER_SUBTLE"],
+        )
+        body.pack(fill="both", expand=True, padx=16, pady=(0, 10))
+
+        for sec_title, bullets in sections:
+            ctk.CTkLabel(
+                body, text=sec_title, font=("Segoe UI", 12, "bold"), text_color=THEME["ACCENT_GOLD"], anchor="w",
+            ).pack(fill="x", padx=12, pady=(10, 4))
+            for b in bullets:
+                ctk.CTkLabel(
+                    body, text=f"• {b}", font=("Segoe UI", 11), text_color=THEME["TEXT_MAIN"],
+                    anchor="w", justify="left", wraplength=480,
+                ).pack(fill="x", padx=20, pady=2)
+
+        ctk.CTkButton(
+            self, text="Super, zaczynamy!", width=180, height=34, corner_radius=8,
+            fg_color=THEME["BTN_PRIMARY"], hover_color=THEME["BTN_PRIMARY_HOVER"],
+            font=("Segoe UI", 12, "bold"), command=self.destroy,
+        ).pack(pady=(0, 14))
