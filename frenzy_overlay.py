@@ -1475,10 +1475,18 @@ class PoE2HelperApp:
             self.root.after(2500, self._check_trade_bridge_status)
 
     def _check_trade_bridge_status(self) -> None:
-        if self._is_trade_bridge_alive():
-            self.lbl_trade_status.configure(text="PoE Trade: połączono (auto-wycena aktywna)", text_color="#2ecc71")
-        else:
-            self.lbl_trade_status.configure(text="PoE Trade: niepołączono", text_color="#e67e22")
+        def worker():
+            alive = self._is_trade_bridge_alive()
+            def _upd():
+                if hasattr(self, "lbl_trade_status"):
+                    if alive:
+                        self.lbl_trade_status.configure(text="● PoE Trade: Aktywne", text_color=THEME["TIER_A"])
+                    else:
+                        self.lbl_trade_status.configure(text="● PoE Trade: niepołączono", text_color=THEME["TEXT_MUTED"])
+                if alive and hasattr(self, "lbl_hdr_status"):
+                    self.lbl_hdr_status.configure(text_color=THEME["TIER_A"])
+            self.root.after(0, _upd)
+        threading.Thread(target=worker, daemon=True).start()
 
     def _open_trade_login(self) -> None:
         if self._is_trade_bridge_alive():
@@ -2082,8 +2090,8 @@ class PoE2HelperApp:
         if not is_poe2_foreground():
             return
         u32 = ctypes.windll.user32
-        # Zwolnij Alt przed wysłaniem Ctrl+C, żeby gra nie zignorowała skrótu
-        for vk_rel in (0x12, 0xA4, 0xA5):
+        # Zwolnij Alt i Shift przed wysłaniem Ctrl+C, żeby gra nie zignorowała skrótu
+        for vk_rel in (0x12, 0xA4, 0xA5, 0x10, 0xA0, 0xA1):
             if u32.GetAsyncKeyState(vk_rel) & 0x8000:
                 u32.keybd_event(vk_rel, 0, 2, 0)
         u32.keybd_event(0x11, 0, 0, 0)  # Ctrl down
@@ -2127,7 +2135,7 @@ class PoE2HelperApp:
                         unmatched.append(mod.template)
 
                 if selected_mods and not filters:
-                    self._log(f"[PriceCheck] Brak dopasowań stat_id dla: {unmatched}")
+                    self.root.after(0, lambda u=list(unmatched): self._log(f"[PriceCheck] Brak dopasowań stat_id dla: {u}"))
                     self.root.after(0, lambda: callback("Nie udało się dopasować wybranych perków do PoE Trade.", "", False))
                     return
 
@@ -2150,10 +2158,14 @@ class PoE2HelperApp:
                     self.root.after(0, lambda: callback("Brak ofert (0 wyników) — odznacz część perków.", "", False))
                     return
                 lines = []
-                for idx, p in enumerate(prices[:6], 1):
+                valid_prices = [p for p in prices if isinstance(p, dict) and p.get("amount") is not None and p.get("currency")]
+                if not valid_prices:
+                    self.root.after(0, lambda: callback("Brak ofert z podaną ceną.", "", False))
+                    return
+                for idx, p in enumerate(valid_prices[:6], 1):
                     dval = self.market.trade_price_to_div(float(p["amount"]), str(p["currency"]))
                     lines.append(f"#{idx}: {p['amount']} {p['currency']}  (≈ {self.market.format_price(dval)})")
-                best_d = self.market.trade_price_to_div(float(prices[0]["amount"]), str(prices[0]["currency"]))
+                best_d = self.market.trade_price_to_div(float(valid_prices[0]["amount"]), str(valid_prices[0]["currency"]))
                 summary = f"💰 Najniższa cena: {self.market.format_price(best_d)}  ({total} ofert)"
                 self.root.after(0, lambda: callback(summary, "\n".join(lines), True))
             except Exception as e:

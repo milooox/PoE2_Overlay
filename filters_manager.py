@@ -35,15 +35,16 @@ class FiltersManager:
         return os.path.join(os.path.expanduser("~"), "Documents", "My Games", "Path of Exile 2")
 
     def install_pack(self, filter_name: str, dst_dir: str) -> tuple[bool, str]:
+        safe_name = os.path.basename(filter_name)
         src_dir = self.source_dir()
-        src_filter = os.path.join(src_dir, filter_name)
+        src_filter = os.path.join(src_dir, safe_name)
         if not os.path.exists(src_filter):
-            return False, f"Błąd: brak pliku {filter_name} w paczce."
+            return False, f"Błąd: brak pliku {safe_name} w paczce."
         os.makedirs(dst_dir, exist_ok=True)
-        shutil.copy2(src_filter, os.path.join(dst_dir, filter_name))
+        shutil.copy2(src_filter, os.path.join(dst_dir, safe_name))
         mp3_count = 0
         for fname in os.listdir(src_dir):
             if fname.lower().endswith(".mp3"):
                 shutil.copy2(os.path.join(src_dir, fname), os.path.join(dst_dir, fname))
                 mp3_count += 1
-        return True, f"Zainstalowano {filter_name} + {mp3_count} dźwięków w folderze PoE 2!"
+        return True, f"Zainstalowano {safe_name} + {mp3_count} dźwięków w folderze PoE 2!"

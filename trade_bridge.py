@@ -330,13 +330,19 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
                 return
             parsed = urllib.parse.urlparse(self.path)
             if parsed.path == "/search_raw":
-                clen = int(self.headers.get("Content-Length", "0") or 0)
-                body = self.rfile.read(min(clen, 131072)).decode("utf-8", errors="ignore")
+                try:
+                    clen = max(0, min(int(self.headers.get("Content-Length", "0") or 0), 131072))
+                except ValueError:
+                    clen = 0
+                body = self.rfile.read(clen).decode("utf-8", errors="ignore")
                 self._send_json(js_search_raw(body))
             else:
                 self._send_json({"error": "Not found"}, 404)
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    class _ReusableServer(http.server.ThreadingHTTPServer):
+        allow_reuse_address = True
+
+    server = _ReusableServer(("127.0.0.1", port), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
     try:
