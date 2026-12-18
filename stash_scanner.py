@@ -18,15 +18,74 @@ def default_inv_bbox(sw: int, sh: int) -> list[int]:
     return [max(0, int(sw) - int(hud_w * 0.345)), int(sh * 0.540), max(10, int(sw) - int(hud_w * 0.015)), int(sh * 0.790)]
 
 
-def detect_occupied_points(grab: Image.Image, bbox: tuple[int, int, int, int]) -> list[tuple[int, int]]:
+TAB_LABELS_PL = {
+    "socketable": "Runy / Socketable",
+    "essence": "Esencje",
+    "delirium": "Delirium",
+    "gem": "Gemy",
+    "currency": "Currency",
+    "grid": "Zwykła / Quad",
+}
+
+
+def classify_stash_tab(grab: Image.Image) -> str:
     """
-    Wykrywa zajęte sloty na dowolnej zakładce Stasha (zwykła 12x12, Runy, Esencje, Currency)
+    Rozpoznaje układ otwartej zakładki Stasha w PoE 2 niezależnie od kolejności zakładek:
+    'socketable', 'essence', 'delirium', 'gem', 'currency' lub 'grid'.
+    """
+    arr = np.asarray(grab.convert("RGB"))
+    if arr.size == 0:
+        return "grid"
+    ch, cw = arr.shape[:2]
+    if ch < 40 or cw < 40:
+        return "grid"
+
+    r = arr[:, :, 0].astype(np.float32)
+    g = arr[:, :, 1].astype(np.float32)
+    b = arr[:, :, 2].astype(np.float32)
+    dark_red = float(np.mean((r > 22) & (r < 90) & (r > g * 1.35) & (r > b * 1.35)))
+
+    cur_well = float(np.mean(arr[int(ch * 0.34):int(ch * 0.64), int(cw * 0.42):int(cw * 0.58)]))
+    ess_well = float(np.mean(arr[int(ch * 0.06):int(ch * 0.36), int(cw * 0.41):int(cw * 0.59)]))
+    top_edges = (
+        float(np.mean(arr[int(ch * 0.02):int(ch * 0.07), :int(cw * 0.18)]))
+        + float(np.mean(arr[int(ch * 0.02):int(ch * 0.07), int(cw * 0.82):]))
+    )
+    top_mid = float(np.mean(arr[int(ch * 0.02):int(ch * 0.07), int(cw * 0.25):int(cw * 0.75)]))
+
+    if top_mid > top_edges * 1.35 and top_mid > 50.0:
+        return "socketable"
+    if cur_well < 24.0 and top_edges > 80.0:
+        return "currency"
+    if ess_well < 24.0 and cur_well < 28.0 and top_edges < 65.0:
+        return "essence"
+    if dark_red > 0.055 and cur_well < 34.0:
+        return "delirium"
+    if top_edges > 72.0 and cur_well > 35.0:
+        return "gem"
+    return "grid"
+
+
+def detect_occupied_points(
+    grab: Image.Image,
+    bbox: tuple[int, int, int, int],
+    skip_gems: bool = False,
+    skip_currency: bool = False,
+    tab_type: str | None = None,
+) -> list[tuple[int, int]]:
+    """
+    Wykrywa zajęte sloty na dowolnej zakładce Stasha (zwykła 12x12, Quad 24x24, Runy, Esencje, Delirium, Currency)
     i zwraca listę współrzędnych ekranu (cx, cy) posortowaną wierszami od góry do dołu.
     """
     arr = np.asarray(grab.convert("RGB"))
     if arr.size == 0:
         return []
     h, w = arr.shape[:2]
+    ttype = tab_type or classify_stash_tab(grab)
+    if skip_gems and ttype == "gem":
+        return []
+    if skip_currency and ttype == "currency":
+        return []
     hsv = cv2.cvtColor(arr, cv2.COLOR_RGB2HSV)
     # Ikony przedmiotów (w tym ciemniejsze bazy na czarnym tle) + lokalny kontrast + cyfry stacków
     v_chan = hsv[:, :, 2]
@@ -74,8 +133,21 @@ def detect_occupied_points(grab: Image.Image, bbox: tuple[int, int, int, int]) -
 
     row_band = max(16, int(h / 18))
     kept.sort(key=lambda p: (p[1] // row_band, p[0]))
+
+    # Odfiltruj stałe elementy UI dla rozpoznanego układu zakładki
+    filtered: list[tuple[int, int]] = []
+    for px, py in kept:
+        rx, ry = px / float(max(1, w)), py / float(max(1, h))
+        if ttype == "socketable" and (ry < 0.095 or ry > 0.90):
+            continue
+        if ttype == "essence" and ((0.41 <= rx <= 0.59 and 0.06 <= ry <= 0.37) or ry > 0.90):
+            continue
+        if ttype == "currency" and (0.42 <= rx <= 0.58 and 0.34 <= ry <= 0.64):
+            continue
+        filtered.append((px, py))
+
     x1, y1, _x2, _y2 = bbox
-    return [(x1 + px, y1 + py) for px, py in kept]
+    return [(x1 + px, y1 + py) for px, py in filtered]
 
 
 def parse_stash_clipboard(text: str, skip_gems: bool = True, skip_currency: bool = True) -> tuple[str, int, str] | None:

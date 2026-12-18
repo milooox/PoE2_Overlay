@@ -30,6 +30,8 @@ from settings_window import ChangelogWindow, ItemPriceWindow, SettingsWindow, St
 from stash_scanner import (
     INV_COLS,
     INV_ROWS,
+    TAB_LABELS_PL,
+    classify_stash_tab,
     compute_inventory_dump_points,
     default_inv_bbox,
     default_stash_bbox,
@@ -2891,8 +2893,15 @@ class PoE2HelperApp:
                     grab = ImageGrab.grab(bbox=bbox, all_screens=True).convert("RGB")
                     if self.local_debug:
                         _safe_ui(lambda: self._show_stash_overlay(bbox))
-                    pts = detect_occupied_points(grab, bbox)
-                    _safe_ui(lambda ti=t_idx + 1, n=len(pts): on_progress(f"Zakładka {ti}/{tabs_count}: wykryto {n} slotów..."))
+                    tab_type = classify_stash_tab(grab)
+                    tab_lbl = TAB_LABELS_PL.get(tab_type, tab_type)
+                    pts = detect_occupied_points(
+                        grab, bbox, skip_gems=skip_gems, skip_currency=skip_currency, tab_type=tab_type
+                    )
+                    if not pts and ((skip_gems and tab_type == "gem") or (skip_currency and tab_type == "currency")):
+                        _safe_ui(lambda ti=t_idx + 1, tl=tab_lbl: on_progress(f"Zakładka {ti}/{tabs_count} [{tl}] — pominięto"))
+                    else:
+                        _safe_ui(lambda ti=t_idx + 1, tl=tab_lbl, n=len(pts): on_progress(f"Zakładka {ti}/{tabs_count} [{tl}]: wykryto {n} slotów..."))
                     seen_nonstackable: set[str] = set()
                     prev_raw = ""
                     slot_results: list[tuple[int, int, str]] = []
