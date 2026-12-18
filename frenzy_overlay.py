@@ -2472,7 +2472,8 @@ class PoE2HelperApp:
             return
         self.scanning_stash = True
         bbox = tuple(self.cfg.get("stash_bbox") or [int(self.sw * 0.01), int(self.sh * 0.13), int(self.sw * 0.34), int(self.sh * 0.70)])
-        self.root.after(0, lambda: self._show_stash_overlay(bbox))
+        if self.local_debug:
+            self.root.after(0, lambda: self._show_stash_overlay(bbox))
 
         def _safe_ui(fn) -> None:
             if not self._closing_event.is_set():
@@ -2509,8 +2510,14 @@ class PoE2HelperApp:
                     if self._closing_event.is_set() or (u32.GetAsyncKeyState(0x1B) & 0x8000) or not is_poe2_foreground():
                         aborted = True
                         break
-                    _safe_ui(lambda: self.stash_canvas.delete("all"))
+                    if self.local_debug:
+                        _safe_ui(self._hide_stash_overlay)
+                        if self._closing_event.wait(0.08):
+                            aborted = True
+                            break
                     grab = ImageGrab.grab(bbox=bbox, all_screens=True).convert("RGB")
+                    if self.local_debug:
+                        _safe_ui(lambda: self._show_stash_overlay(bbox))
                     pts = detect_occupied_points(grab, bbox)
                     _safe_ui(lambda ti=t_idx + 1, n=len(pts): on_progress(f"Zakładka {ti}/{tabs_count}: wykryto {n} slotów..."))
                     seen_nonstackable: set[str] = set()
@@ -2547,7 +2554,8 @@ class PoE2HelperApp:
                         slot_tag = f"slot_{t_idx}_{s_idx}"
                         if not parsed:
                             slot_results.append((cx, cy, "#E74C3C"))
-                            _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#E74C3C", tg))
+                            if self.local_debug:
+                                _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#E74C3C", tg))
                             continue
                         name, qty, _ic = parsed
                         info = self.market.parse_and_price_line(f"{qty}x {name}")
@@ -2556,7 +2564,8 @@ class PoE2HelperApp:
                             entry["qty"] += qty
                             entry["div"] += float(info["total_div"])
                             slot_results.append((cx, cy, "#2ECC71"))
-                            _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#2ECC71", tg))
+                            if self.local_debug:
+                                _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#2ECC71", tg))
                         elif use_trade:
                             dval, _pstr, rsn = self._price_stash_item_on_trade(raw, trade_alive)
                             if dval is not None:
@@ -2564,21 +2573,25 @@ class PoE2HelperApp:
                                 entry["qty"] += qty
                                 entry["div"] += dval * qty
                                 slot_results.append((cx, cy, "#2ECC71"))
-                                _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#2ECC71", tg))
+                                if self.local_debug:
+                                    _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#2ECC71", tg))
                             else:
                                 reasons[rsn] = reasons.get(rsn, 0) + 1
                                 unpriced.append(name)
                                 if rsn == "429_limit":
                                     slot_results.append((cx, cy, "#F39C12"))
-                                    _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#F39C12", tg))
+                                    if self.local_debug:
+                                        _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#F39C12", tg))
                                     retry_queue.append({"name": name, "qty": qty, "raw": raw, "tag": slot_tag, "tab": t_idx})
                                 else:
                                     slot_results.append((cx, cy, "#E74C3C"))
-                                    _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#E74C3C", tg))
+                                    if self.local_debug:
+                                        _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#E74C3C", tg))
                         else:
                             unpriced.append(name)
                             slot_results.append((cx, cy, "#E74C3C"))
-                            _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#E74C3C", tg))
+                            if self.local_debug:
+                                _safe_ui(lambda x=cx, y=cy, tg=slot_tag: self._draw_stash_slot(bbox, x, y, "#E74C3C", tg))
                         if (s_idx + 1) % 5 == 0:
                             _safe_ui(lambda ti=t_idx + 1, si=s_idx + 1, n=len(pts): on_progress(f"Zakładka {ti}/{tabs_count} • Slot {si}/{n}"))
                     if self.local_debug:
@@ -2605,7 +2618,7 @@ class PoE2HelperApp:
                         break
                     u32.keybd_event(0x27, 0, 0, 0)
                     u32.keybd_event(0x27, 0, 2, 0)
-                    if self._closing_event.wait(0.28):
+                    if self._closing_event.wait(0.55):
                         aborted = True
                         break
 
@@ -2645,14 +2658,17 @@ class PoE2HelperApp:
                                     reasons["429_limit"] -= 1
                                     if reasons["429_limit"] == 0:
                                         reasons.pop("429_limit", None)
-                                _safe_ui(lambda tg=item_q.get("tag", ""): self.stash_canvas.itemconfig(tg, outline="#2ECC71") if tg else None)
+                                if self.local_debug:
+                                    _safe_ui(lambda tg=item_q.get("tag", ""): self.stash_canvas.itemconfig(tg, outline="#2ECC71") if tg else None)
                             else:
-                                _safe_ui(lambda tg=item_q.get("tag", ""): self.stash_canvas.itemconfig(tg, outline="#E74C3C") if tg else None)
+                                if self.local_debug:
+                                    _safe_ui(lambda tg=item_q.get("tag", ""): self.stash_canvas.itemconfig(tg, outline="#E74C3C") if tg else None)
                             placed = True
                             break
                         if not placed:
                             b_idx = len(backoff_steps) - 1
-                            _safe_ui(lambda tg=item_q.get("tag", ""): self.stash_canvas.itemconfig(tg, outline="#E74C3C") if tg else None)
+                            if self.local_debug:
+                                _safe_ui(lambda tg=item_q.get("tag", ""): self.stash_canvas.itemconfig(tg, outline="#E74C3C") if tg else None)
                         rem = rem[1:]
                         self._save_stash_retry_queue([{"name": q["name"], "qty": q["qty"], "raw": q["raw"]} for q in rem])
                         s2, l2 = self._format_stash_report(totals, unpriced, reasons, prefix=f"Ponowiono 429 ({len(rem)} zostało) • " if rem else "")

@@ -16,17 +16,21 @@ def detect_occupied_points(grab: Image.Image, bbox: tuple[int, int, int, int]) -
         return []
     h, w = arr.shape[:2]
     hsv = cv2.cvtColor(arr, cv2.COLOR_RGB2HSV)
-    mask = ((hsv[:, :, 2] > 85) | ((hsv[:, :, 1] > 90) & (hsv[:, :, 2] > 55))).astype(np.uint8) * 255
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    # Ikony przedmiotów (w tym ciemniejsze bazy na czarnym tle) + jasne cyfry stacków
+    m_icon = ((hsv[:, :, 2] > 70) | ((hsv[:, :, 1] > 75) & (hsv[:, :, 2] > 48))).astype(np.uint8) * 255
+    m_icon = cv2.morphologyEx(m_icon, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
+    m_text = (hsv[:, :, 2] > 145).astype(np.uint8) * 255
+    m_text = cv2.dilate(m_text, np.ones((3, 3), np.uint8))
+    mask = cv2.bitwise_or(m_icon, m_text)
 
     num, _labels, stats, centroids = cv2.connectedComponentsWithStats(mask)
-    min_area = max(25, int((w * h) * 0.00025))
+    min_area = max(20, int((w * h) * 0.00020))
     cands: list[tuple[float, float, int]] = []
     for i in range(1, num):
         area = int(stats[i, cv2.CC_STAT_AREA])
         bw = int(stats[i, cv2.CC_STAT_WIDTH])
         bh = int(stats[i, cv2.CC_STAT_HEIGHT])
-        if area >= min_area and bw >= 6 and bh >= 6:
+        if area >= min_area and bw >= 5 and bh >= 5:
             cx, cy = float(centroids[i][0]), float(centroids[i][1])
             cands.append((cx, cy, area))
 
