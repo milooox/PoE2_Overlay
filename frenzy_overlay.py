@@ -2510,9 +2510,14 @@ class PoE2HelperApp:
                     if self._closing_event.is_set() or (u32.GetAsyncKeyState(0x1B) & 0x8000) or not is_poe2_foreground():
                         aborted = True
                         break
+                    u32.SetCursorPos(max(0, int(bbox[0]) - 15), max(0, int(bbox[1]) - 15))
                     if self.local_debug:
                         _safe_ui(self._hide_stash_overlay)
                         if self._closing_event.wait(0.08):
+                            aborted = True
+                            break
+                    else:
+                        if self._closing_event.wait(0.04):
                             aborted = True
                             break
                     grab = ImageGrab.grab(bbox=bbox, all_screens=True).convert("RGB")

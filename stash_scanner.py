@@ -19,7 +19,7 @@ def detect_occupied_points(grab: Image.Image, bbox: tuple[int, int, int, int]) -
     # Ikony przedmiotów (w tym ciemniejsze bazy na czarnym tle) + jasne cyfry stacków
     m_icon = ((hsv[:, :, 2] > 70) | ((hsv[:, :, 1] > 75) & (hsv[:, :, 2] > 48))).astype(np.uint8) * 255
     m_icon = cv2.morphologyEx(m_icon, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
-    m_text = (hsv[:, :, 2] > 145).astype(np.uint8) * 255
+    m_text = (hsv[:, :, 2] > 105).astype(np.uint8) * 255
     m_text = cv2.dilate(m_text, np.ones((3, 3), np.uint8))
     mask = cv2.bitwise_or(m_icon, m_text)
 
