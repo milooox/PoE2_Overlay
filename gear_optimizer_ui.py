@@ -5,6 +5,7 @@ import json
 import threading
 import tkinter as tk
 import urllib.request
+import webbrowser
 from tkinter import filedialog
 import customtkinter as ctk
 
@@ -321,17 +322,40 @@ class GearOptimizerWindow(ctk.CTkToplevel):
                     row, text=f"{slbl}: {item.title} ({item.price_text})",
                     font=("Segoe UI", 9), text_color=THEME["TEXT_MAIN"], anchor="w",
                 ).pack(side="left", fill="x", expand=True)
-                if item.whisper:
+                if item.hideout_token or item.trade_url:
                     ctk.CTkButton(
-                        row, text="📋 Whisper", width=74, height=22, font=("Segoe UI", 9),
-                        fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
-                        command=lambda wh=item.whisper: self._copy_whisper(wh),
+                        row, text="🏠 Hideout", width=78, height=22, font=("Segoe UI", 9, "bold"),
+                        fg_color=THEME["BTN_PRIMARY"], hover_color=THEME["BTN_PRIMARY_HOVER"],
+                        command=lambda it=item: self._travel_to_item(it),
                     ).pack(side="right")
 
-    def _copy_whisper(self, whisper: str) -> None:
-        try:
-            self.clipboard_clear()
-            self.clipboard_append(whisper)
-            self.lbl_status.configure(text="✓ Skopiowano Whisper do schowka — wklej w grze!", text_color=THEME["TIER_A"])
-        except Exception:
-            pass
+    def _travel_to_item(self, item) -> None:
+        if item.hideout_token:
+            def worker():
+                try:
+                    req = urllib.request.Request(
+                        f"http://127.0.0.1:{self.app.trade_port}/travel_hideout",
+                        data=json.dumps({"token": item.hideout_token}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=8) as r:
+                        res = json.loads(r.read().decode("utf-8"))
+                    if res.get("ok"):
+                        self.after(0, lambda: self.lbl_status.configure(
+                            text=f"✓ Teleport do Hideoutu wysłany — {item.title} podświetli się w sklepie!",
+                            text_color=THEME["TIER_A"],
+                        ))
+                        return
+                except Exception:
+                    pass
+                if item.trade_url:
+                    webbrowser.open(item.trade_url)
+                self.after(0, lambda: self.lbl_status.configure(
+                    text="Otwarto ofertę na PoE Trade (kliknij Travel to Hideout na stronie).",
+                    text_color=THEME["TIER_S"],
+                ))
+
+            threading.Thread(target=worker, daemon=True).start()
+        elif item.trade_url:
+            webbrowser.open(item.trade_url)

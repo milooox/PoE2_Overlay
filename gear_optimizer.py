@@ -38,6 +38,8 @@ class OfferItem:
     price_div: float
     price_text: str
     whisper: str
+    hideout_token: str = ""
+    trade_url: str = ""
     mods: list[str] = field(default_factory=list)
     stats: dict[str, float] = field(default_factory=dict)
 
@@ -123,6 +125,8 @@ def parse_trade_offer(raw_entry: dict, slot_key: str, market_db) -> OfferItem | 
     name = str(raw_entry.get("name") or "").strip()
     base = str(raw_entry.get("baseType") or raw_entry.get("typeLine") or "").strip()
     title = f"{name} ({base})" if name and base else (name or base or "Przedmiot")
+    qid = str(raw_entry.get("query_id") or "").strip()
+    turl = f"https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast/{qid}" if qid else ""
     return OfferItem(
         slot=slot_key,
         item_id=str(raw_entry.get("id") or ""),
@@ -130,6 +134,8 @@ def parse_trade_offer(raw_entry: dict, slot_key: str, market_db) -> OfferItem | 
         price_div=dval,
         price_text=pstr,
         whisper=str(raw_entry.get("whisper") or ""),
+        hideout_token=str(raw_entry.get("hideout_token") or ""),
+        trade_url=turl,
         mods=mods,
         stats=_extract_mod_stats(mods),
     )

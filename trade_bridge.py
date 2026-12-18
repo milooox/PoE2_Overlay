@@ -289,6 +289,8 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
                         baseType: r.item.baseType || '',
                         price: r.listing.price,
                         whisper: r.listing.whisper || '',
+                        hideout_token: r.listing.hideout_token || '',
+                        query_id: sData.id || '',
                         explicitMods: r.item.explicitMods || [],
                         implicitMods: r.item.implicitMods || [],
                         enchantMods: r.item.enchantMods || [],
@@ -305,6 +307,35 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
             if win is not None:
                 res = win.evaluate_js(js)
                 return res if isinstance(res, dict) else {"error": "Pusta odpowiedź z Trade"}
+            return _cdp_eval_js(cdp_port, js)
+        except Exception as e:
+            return {"error": str(e)}
+
+    def js_travel_hideout(payload_str: str) -> dict:
+        win = win_ref["win"]
+        cdp_port = win_ref["cdp_port"]
+        if win is None and cdp_port is None:
+            return {"error": "Brak okna WebView2"}
+        js = f"""
+        (function() {{
+            try {{
+                var xhr = new XMLHttpRequest();
+                xhr.open('POST', '/api/trade2/whisper', false);
+                xhr.setRequestHeader('Content-Type', 'application/json');
+                xhr.send({json.dumps(payload_str)});
+                if (xhr.status < 200 || xhr.status >= 300) {{
+                    return {{ error: 'Whisper/Hideout HTTP ' + xhr.status, detail: (xhr.responseText || '').slice(0, 200) }};
+                }}
+                return {{ ok: true, response: xhr.responseText ? JSON.parse(xhr.responseText) : {{}} }};
+            }} catch (e) {{
+                return {{ error: String(e) }};
+            }}
+        }})()
+        """
+        try:
+            if win is not None:
+                res = win.evaluate_js(js)
+                return res if isinstance(res, dict) else {"error": "Pusta odpowiedź"}
             return _cdp_eval_js(cdp_port, js)
         except Exception as e:
             return {"error": str(e)}
@@ -386,13 +417,18 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
                 self._send_json({"error": "Forbidden"}, 403)
                 return
             parsed = urllib.parse.urlparse(self.path)
-            if parsed.path in ("/search_raw", "/search_items"):
+            if parsed.path in ("/search_raw", "/search_items", "/travel_hideout"):
                 try:
                     clen = max(0, min(int(self.headers.get("Content-Length", "0") or 0), 131072))
                 except ValueError:
                     clen = 0
                 body = self.rfile.read(clen).decode("utf-8", errors="ignore")
-                self._send_json(js_search_items(body) if parsed.path == "/search_items" else js_search_raw(body))
+                if parsed.path == "/search_items":
+                    self._send_json(js_search_items(body))
+                elif parsed.path == "/travel_hideout":
+                    self._send_json(js_travel_hideout(body))
+                else:
+                    self._send_json(js_search_raw(body))
             else:
                 self._send_json({"error": "Not found"}, 404)
 
