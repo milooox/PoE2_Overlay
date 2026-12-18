@@ -30,25 +30,25 @@ from settings_window import ChangelogWindow, SettingsWindow
 from ui_theme import THEME, MODULE_DEFS, enable_dark_titlebar, make_glass_card_image
 import updater
 
-APP_VERSION = "1.0.6"
+APP_VERSION = "1.0.7"
 DEFAULT_GITHUB_REPO = "milooox/PoE2_Overlay"
 
 RELEASE_NOTES_V105 = [
+    ("🔧 Poprawka stabilności (Myszka PoE 2)", [
+        "Usunięto globalny hook rolki myszy (WH_MOUSE_LL), który potrafił zamrozić kursor w Windowsie.",
+        "Auto-kliker działa teraz bezpiecznie wyłącznie pod przytrzymaniem scrolla (MMB) w oknie PoE 2.",
+    ]),
     ("🗺️ Nowy moduł: Poradnik Kampanii (poe2way.com)", [
         "Pełna checklista 6 aktów (90 kroków) z podkrokami i wyróżnionymi nagrodami.",
         "Nieinwazyjne śledzenie Client.txt: automatyczne wykrywanie stref i dialogów NPC.",
         "Opcjonalny OCR Quest Trackera oraz kompaktowa, pływająca nakładka nad grą.",
-    ]),
-    ("🖱️ Nowa funkcja: Myszka PoE 2", [
-        "Rolka góra/dół → Klik (1:1) oraz Trzymaj Scroll (MMB) → Auto-klik (tylko w oknie PoE 2).",
-        "Wybór trybu klikania: LPM, PPM lub LPM + PPM.",
     ]),
     ("🎛️ Ustawienia (⚙️) i zarządzanie modułami", [
         "Nowe okno Ustawień z 4 zakładkami na kalibrację, skróty, ścieżki i aktualizacje.",
         "Możliwość włączania/wyłączania poszczególnych modułów (Frenzy, Ekspedycja, Filtry, Kampania).",
         "Automatyczne sprawdzanie aktualizacji z podświetlonym przyciskiem na pasku głównym.",
     ]),
-    ("🎨 Odświeżony interfejs i poprawki", [
+    ("🎨 Odświeżony interfejs i bezpieczeństwo", [
         "Nowe tło PoE 2 z efektem matowego szkła na kartach i ciemnym paskiem tytułu.",
         "Poprawka PoE Trade dla gemów (gem_level), obsługa do 10 run w wierszu i bezpieczniejszy updater.",
         "Naprawiony błąd skrótu klawiszowego doklejający 'Alt +' przy włączonym NumLock.",
