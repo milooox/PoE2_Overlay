@@ -38,14 +38,16 @@ from item_price_checker import StatDatabase, build_trade_query, parse_poe2_clipb
 from ui_theme import THEME, MODULE_DEFS, enable_dark_titlebar, make_glass_card_image
 import updater
 
-APP_VERSION = "1.0.9"
+APP_VERSION = "1.0.10"
 DEFAULT_GITHUB_REPO = "milooox/PoE2_Overlay"
 
 RELEASE_NOTES_V105 = [
-    ("📦 Skaner Stasha (v1.0.9)", [
-        "Kolorowe ramki na żywo podczas skanowania Stasha (zielony = wyceniono, pomarańczowy = kolejka 429, czerwony = pominięto).",
-        "Bezpieczne i natychmiastowe zamykanie aplikacji w trakcie skanu i kolejki 429.",
-        "Lokalny zapis zrzutów ekranu Stasha (raw + z ramkami) w trybie diagnostycznym.",
+    ("📦 Zakładka Stash & Zrzut Ekwipunku (v1.0.10)", [
+        "Nowa główna zakładka 📦 Stash łącząca Skaner Stasha (F7) oraz Zrzut Ekwipunku → Stash (domyślnie F6).",
+        "Interaktywna siatka 12×5 slotów z możliwością wykluczania wybranych pól (np. Scrolle, Pierścień) oraz zaznaczaniem obszaru EQ.",
+        "Automatyczne ponowienie wyceny z wymaganiami -10%, gdy PoE Trade zwróci 0 ofert.",
+        "Ulepszone wykrywanie ciemnych przedmiotów oraz przygaszonych cyfr stacków na zakładkach Esencji i Run.",
+        "Inteligentna obsługa limitów 429 (zatrzymanie zapytań w trakcie skanu i zachowanie kolejki retry).",
     ]),
     ("💎 Ekspedycja, Alloye i szybkość skanowania", [
         "Naprawiono wycenę Alloyów (Swift, Expansive, Mystic, Prismatic, Cyclonic, Runic) oraz Soul Cores z poe.ninja.",
