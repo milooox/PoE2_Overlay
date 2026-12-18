@@ -16,7 +16,7 @@ def detect_occupied_points(grab: Image.Image, bbox: tuple[int, int, int, int]) -
         return []
     h, w = arr.shape[:2]
     hsv = cv2.cvtColor(arr, cv2.COLOR_RGB2HSV)
-    # Ikony przedmiotów (w tym ciemniejsze bazy na czarnym tle) + jasne cyfry stacków
+    # Ikony przedmiotów (w tym ciemniejsze bazy na czarnym tle) + jasne i przygaszone cyfry stacków (np. Esencje/Runy)
     m_icon = ((hsv[:, :, 2] > 70) | ((hsv[:, :, 1] > 75) & (hsv[:, :, 2] > 48))).astype(np.uint8) * 255
     m_icon = cv2.morphologyEx(m_icon, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
     m_text = (hsv[:, :, 2] > 105).astype(np.uint8) * 255
@@ -32,6 +32,20 @@ def detect_occupied_points(grab: Image.Image, bbox: tuple[int, int, int, int]) -
         bh = int(stats[i, cv2.CC_STAT_HEIGHT])
         if area >= min_area and bw >= 5 and bh >= 5:
             cx, cy = float(centroids[i][0]), float(centroids[i][1])
+            cands.append((cx, cy, area))
+
+    # Przygaszone cyfry stacków w lewym górnym rogu slotu (neutralna szarość/biel S < 45, V > 44)
+    m_digit = ((hsv[:, :, 1] < 45) & (hsv[:, :, 2] > 44)).astype(np.uint8) * 255
+    m_digit = cv2.dilate(m_digit, np.ones((4, 4), np.uint8))
+    d_num, _dl, d_stats, d_cent = cv2.connectedComponentsWithStats(m_digit)
+    shift_x, shift_y = max(8.0, w * 0.016), max(8.0, h * 0.016)
+    for i in range(1, d_num):
+        area = int(d_stats[i, cv2.CC_STAT_AREA])
+        bw = int(d_stats[i, cv2.CC_STAT_WIDTH])
+        bh = int(d_stats[i, cv2.CC_STAT_HEIGHT])
+        if 35 <= area <= 2000 and 5 <= bw <= 55 and 6 <= bh <= 40:
+            cx = min(w - 2.0, float(d_cent[i][0]) + shift_x)
+            cy = min(h - 2.0, float(d_cent[i][1]) + shift_y)
             cands.append((cx, cy, area))
 
     # Tłumienie zbyt bliskich punktów (np. wieloczęściowe ikony w jednym slocie)
