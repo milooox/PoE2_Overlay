@@ -1,11 +1,12 @@
 """Paleta kolorów i helpery stylów pod CustomTkinter (bez rgba / CSS)."""
+import ctypes
 
 THEME = {
-    "BG_ROOT": "#0B0D12",
-    "BG_CARD": "#13161F",
-    "BG_INNER": "#1A1E2B",
-    "BG_HOVER": "#242A3B",
-    "BORDER_SUBTLE": "#1F2433",
+    "BG_ROOT": "#111518",
+    "BG_CARD": "#161B22",
+    "BG_INNER": "#1C222D",
+    "BG_HOVER": "#252C3B",
+    "BORDER_SUBTLE": "#262D3B",
     "ACCENT_GOLD": "#D4AF37",
     "BTN_PRIMARY": "#1E8E5A",
     "BTN_PRIMARY_HOVER": "#25A86B",
@@ -19,3 +20,14 @@ THEME = {
     "TIER_A": "#2ECC71",
     "TIER_B": "#4DA3FF",
 }
+
+
+def enable_dark_titlebar(window) -> None:
+    """Włącza ciemny pasek tytułu Windows 10/11 przez DWM API (bezpieczny no-op poza Windows)."""
+    try:
+        window.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(window.winfo_id())
+        val = ctypes.c_int(1)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(val), ctypes.sizeof(val))
+    except Exception:
+        pass

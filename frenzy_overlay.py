@@ -27,7 +27,7 @@ from mouse_helper import MouseScrollClicker, is_poe2_foreground
 from quest_ocr_tracker import QuestOcrTracker
 from rune_scanner import RuneScanner
 from settings_window import SettingsWindow
-from ui_theme import THEME
+from ui_theme import THEME, enable_dark_titlebar
 import updater
 
 APP_VERSION = "1.0.5"
@@ -200,6 +200,7 @@ class PoE2HelperApp:
         self.root.protocol("WM_DELETE_WINDOW", self._quit)
         self.logs_visible = False
         self._apply_app_icon()
+        enable_dark_titlebar(self.root)
 
         self._build_ui()
         self._build_overlay_window()
@@ -330,8 +331,16 @@ class PoE2HelperApp:
             self.log_box.configure(state="disabled")
 
     def _build_ui(self) -> None:
-        header = ctk.CTkFrame(self.root, fg_color=THEME["BG_ROOT"], corner_radius=0, height=54)
-        header.pack(fill="x", padx=16, pady=(6, 0))
+        bg_path = self._asset_path("bg_theme.png")
+        if os.path.exists(bg_path):
+            bg_img = Image.open(bg_path)
+            self._bg_ctk_img = ctk.CTkImage(light_image=bg_img, dark_image=bg_img, size=(860, 580))
+            self.bg_label = ctk.CTkLabel(self.root, image=self._bg_ctk_img, text="")
+            self.bg_label.place(x=0, y=0, relwidth=1, relheight=1)
+            self.bg_label.lower()
+
+        header = ctk.CTkFrame(self.root, fg_color=THEME["BG_ROOT"], corner_radius=0, height=50)
+        header.pack(fill="x", padx=24, pady=(14, 0))
         header.pack_propagate(False)
 
         png_path = self._asset_path("app_icon.png")
@@ -368,10 +377,10 @@ class PoE2HelperApp:
         )
         self.nav_tabs.pack(side="right", padx=(0, 14))
 
-        ctk.CTkFrame(self.root, fg_color=THEME["BORDER_SUBTLE"], height=1).pack(fill="x", padx=16, pady=(2, 8))
+        ctk.CTkFrame(self.root, fg_color=THEME["BORDER_SUBTLE"], height=1).pack(fill="x", padx=24, pady=(2, 8))
 
         self.content_area = ctk.CTkFrame(self.root, fg_color="transparent")
-        self.content_area.pack(fill="both", expand=True, padx=16, pady=(0, 4))
+        self.content_area.pack(fill="both", expand=True, padx=24, pady=(0, 4))
 
         self.tab_frenzy = ctk.CTkFrame(self.content_area, fg_color="transparent")
         self.tab_exp = ctk.CTkFrame(self.content_area, fg_color="transparent")
@@ -384,8 +393,8 @@ class PoE2HelperApp:
         self._build_campaign_tab()
         self._switch_tab("frenzy")
 
-        footer = ctk.CTkFrame(self.root, fg_color="transparent", height=28)
-        footer.pack(fill="x", padx=16, pady=(2, 8))
+        footer = ctk.CTkFrame(self.root, fg_color="transparent", height=26)
+        footer.pack(fill="x", padx=24, pady=(2, 12))
         self.lbl_footer_keys = ctk.CTkLabel(
             footer, text=f"F10 / Shift+N: zamknij  •  {self.cfg.get('exp_hotkey', 'F8')}: skanuj",
             font=("Segoe UI", 10), text_color=THEME["TEXT_MUTED"],
