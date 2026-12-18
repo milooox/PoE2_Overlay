@@ -14,6 +14,7 @@ python -m PyInstaller `
     --icon "$Root\assets\app_icon.ico" `
     --add-data "$Root\assets;assets" `
     --add-data "$Root\filters;filters" `
+    --add-data "$Root\runes;runes" `
     --collect-all rapidocr_onnxruntime `
     --collect-all webview `
     --collect-all pythonnet `
