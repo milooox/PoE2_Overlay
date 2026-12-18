@@ -1,0 +1,734 @@
+{
+  "1": [
+    {
+      "id": 101,
+      "order": 101,
+      "area": "Clearfell",
+      "purpose": "Enter town ▶ Speak to Renly ▶ Travel to Clearfell ▶ Defeat Beira ▶ Travel to The Grelwood",
+      "rewards": "Cold Resistance +10%",
+      "notes": "(Optional) Mysterious Campsite chest Uncut Skill Gem (Lv.1)\n(Optional) After defeating the Mud Burrow boss, speak to Renly Uncut Support Gem (Lv.1)"
+    },
+    {
+      "id": 102,
+      "order": 102,
+      "area": "The Grelwood",
+      "purpose": "Find and activate WP ▶ Travel to The Red Vale\n(If you find The Grim Tangle entrance first, activate WP and return to The Grelwood)\n(If you find The Red Vale entrance first, activate WP and return to The Grelwood)\n(0.5.0) Follow the river upstream to find The Red Vale\n(0.5.0) Follow the glowing roots nearby to find the WP\n(0.5.0) Mushrooms on the ground indicate The Grim Tangle entrance is nearby",
+      "rewards": "",
+      "notes": "(Optional) Areagne's Hut chest Medium Flask\n(Optional) Defeat rare monster at Areagne's Hut Uncut Support Gem (Lv.1)\n(Optional) Defeat the Moving Bramble Uncut Skill Gem (Lv.2)"
+    },
+    {
+      "id": 103,
+      "order": 103,
+      "area": "The Red Vale",
+      "purpose": "Activate all Obelisks ▶ Defeat The Rust King while collecting quest items ▶ Town Portal ▶ Receive Runed Spikes from Renly ▶ WP to The Grelwood to activate Runic Seals ▶ Town Portal ▶ Speak to Una ▶ WP to The Grim Tangle",
+      "rewards": "Runed Spikes (quest item)",
+      "notes": "(Tip) Map good for farming experience points"
+    },
+    {
+      "id": 104,
+      "order": 104,
+      "area": "The Grim Tangle",
+      "purpose": "Speak to Una ▶ Travel to Cemetery of the Eternals",
+      "rewards": "",
+      "notes": "(Optional) Defeat The Rotten Druid Uncut Support Gem (Lv.1)\n(Tip) After speaking to Una in The Grim Tangle, recalling the checkpoint lets you skip Una's scene"
+    },
+    {
+      "id": 105,
+      "order": 105,
+      "area": "Cemetery of the Eternals",
+      "purpose": "Travel to Mausoleum of the Praetor\n(If you find Tomb of the Consort first, activate WP and return)",
+      "rewards": "",
+      "notes": "(Tip) Map good for farming experience points"
+    },
+    {
+      "id": 106,
+      "order": 106,
+      "area": "Mausoleum of the Praetor",
+      "purpose": "Find and defeat Draven ▶ Obtain Draven's Memorial Key Piece ▶ Town Portal ▶ WP to Cemetery of the Eternals\n(If Tomb of the Consort WP is already active, take it directly and skip the next chapter card)",
+      "rewards": "",
+      "notes": "(Optional) Activate the Forgotten Riches switch, travel underground, chest Uncut Support Gem (Lv.1)\n※Drop rate needs confirmation"
+    },
+    {
+      "id": 107,
+      "order": 107,
+      "area": "Cemetery of the Eternals",
+      "purpose": "Travel to Tomb of the Consort",
+      "rewards": "",
+      "notes": "(Tip) Map good for farming experience points"
+    },
+    {
+      "id": 108,
+      "order": 108,
+      "area": "Tomb of the Consort",
+      "purpose": "Find and defeat Asinia ▶ Obtain Asinia's Memorial Key Piece ▶ Town Portal ▶ WP to Cemetery of the Eternals",
+      "rewards": "",
+      "notes": "(Optional) Defeat the Embattled Trove encounter monsters Uncut Support Gem (Lv.1)\n※Drop rate needs confirmation"
+    },
+    {
+      "id": 109,
+      "order": 109,
+      "area": "Cemetery of the Eternals",
+      "purpose": "Travel to the Memorial Gate, defeat Lachlann ▶ Obtain Count Lachlann's Ring ▶ Travel to Hunting Grounds",
+      "rewards": "Give Count Lachlann's Ring to Una, the Hooded One is revived",
+      "notes": "(Tip) 시간 절약 위한 추모의 문 누른 뒤 체크포인트 재소환"
+    },
+    {
+      "id": 110,
+      "order": 110,
+      "area": "Hunting Grounds",
+      "purpose": "Find and defeat The Crowbell ▶ Travel to Freythorn\n(If you find the Ogham Farmlands entrance first, activate WP and return to Hunting Grounds)\n(If you find the Freythorn entrance first, just activate the checkpoint)\n(0.5.0) Follow the signposts along the path to find Ogham Farmlands\n(0.5.0) Follow the cattle carcasses with peck marks to find The Crowbell\n(0.5.0) After completing a ritual, follow the locust swarm to find Freythorn",
+      "rewards": "Defeat The Crowbell +2 Passive Skill Points",
+      "notes": "(Tip) Map good for farming experience points\n(Optional) Defeat the Bramble Hulk Uncut Support Gem (Lv.1)\n※Drop rate needs confirmation"
+    },
+    {
+      "id": 111,
+      "order": 111,
+      "area": "Ogham Farmlands",
+      "purpose": "Find Una's Lute ▶ Travel to Ogham Village",
+      "rewards": "Una's Lute, speak to Una in town +2 Passive Skill Points",
+      "notes": "(Optional) Defeat the Crop Circle encounter monsters Uncut Skill Gem (Lv.4)"
+    },
+    {
+      "id": 112,
+      "order": 112,
+      "area": "Ogham Village",
+      "purpose": "Find the Blacksmith Chest and obtain Empty Rune ▶ Find and defeat The Executioner ▶ Operate the lever atop the scaffold ▶ Speak to Leitis ▶ Travel to The Manor Ramparts",
+      "rewards": "",
+      "notes": "The Blacksmith Chest is once-per-league. After obtaining the Empty Rune, speak to Renly to unlock Salvage Bench"
+    },
+    {
+      "id": 113,
+      "order": 113,
+      "area": "Freythorn",
+      "purpose": "Activate 4 Ritual Altars ▶ Defeat The King in the Mists ▶ Obtain and consume Gembloom Skull ▶ Town Portal ▶ Speak to Finn ▶ WP to Ogham Farmlands\n(0.5.0) After each ritual completes, the locust swarm flies toward the nearest ritual",
+      "rewards": "Defeat The King in the Mists Spirit +30 / Lv.4 Spirit Gem",
+      "notes": ""
+    },
+    {
+      "id": 115,
+      "order": 115,
+      "area": "The Manor Ramparts",
+      "purpose": "Travel to Ogham Manor",
+      "rewards": "",
+      "notes": "(Tip) Map good for farming experience points ~Lv 14\n(Optional) Interact with the rope on the gallows Uncut Support Gem (Lv.1)"
+    },
+    {
+      "id": 116,
+      "order": 116,
+      "area": "Ogham Manor",
+      "purpose": "Activate the Psalm of Madness to defeat Candlemass ▶ Descend through the manor and find and defeat Count Geonor in the arena ▶ Town Portal ▶ Speak to NPCs ▶ Speak to the Hooded One to Follow the Beast Tracks",
+      "rewards": "Defeat Candlemass Maximum Life +20",
+      "notes": "Proceed through the manor in the direction opposite the entrance\nIf you find the stairs before Candlemass, just activate the checkpoint and return. After defeating Candlemass, move back to the checkpoint"
+    }
+  ],
+  "2": [
+    {
+      "id": 118,
+      "order": 118,
+      "area": "Vastiri Outskirts",
+      "purpose": "Follow the wall to find and defeat Rathbreaker ▶ Town Portal ▶ Speak to Zarka to board the caravan ▶ Speak to Asala ▶ Use Desert Map device to travel to Mawdun Quarry",
+      "rewards": "",
+      "notes": "(Optional) Raided Camp Uncut Support Gem (Lv.2)"
+    },
+    {
+      "id": 119,
+      "order": 119,
+      "area": "Mawdun Quarry",
+      "purpose": "Find checkpoints while traveling, then find and travel to Mawdun Mine",
+      "rewards": "",
+      "notes": ""
+    },
+    {
+      "id": 120,
+      "order": 120,
+      "area": "Mawdun Mine",
+      "purpose": "Follow the wall to find and defeat Rudja ▶ Speak to Risu ▶ Town Portal ▶ Speak to Risu ▶ Return to caravan ▶ Speak to all NPCs ▶ Use Desert Map to travel to Traitor's Passage",
+      "rewards": "",
+      "notes": ""
+    },
+    {
+      "id": 121,
+      "order": 121,
+      "area": "Traitor's Passage",
+      "purpose": "\"Follow the wall, enter the Ancient Seal, find and defeat Balbala ▶ Find and travel to The Halani Gates\n(If you find The Halani Gates entrance first, activate checkpoint and then find and defeat Balbala)\n(0.5.0) There is always a crossroads — one path leads to Balbala, the other to The Halani Gates\"",
+      "rewards": "Defeat Balbala Balbala's Barya (Ascendancy quest)",
+      "notes": "(Tip) Charms on the wall indicate Balbala is nearby\n(Optional) Open the Bell Chest in a gold-littered area Uncut Skill Gem (Lv.6)"
+    },
+    {
+      "id": 122,
+      "order": 122,
+      "area": "The Halani Gates",
+      "purpose": "Summon Asala and travel together ▶ Find and defeat Jamanra ▶ Climb the stairs and activate checkpoint ▶ Town Portal ▶ Speak to Zarka ▶ Use Desert Map to travel to Trial of the Sekhemas ▶ Activate WP ▶ Town Portal ▶ Use Desert Map to travel to Keth",
+      "rewards": "",
+      "notes": "(Tip) If Asala doesn't follow, activate the checkpoint then recall the checkpoint\n(Tip) Complete the Ascendancy at the Trial of the Sekhemas when available"
+    },
+    {
+      "id": 123,
+      "order": 123,
+      "area": "Keth",
+      "purpose": "Find and defeat Kabala ▶ Hunt snake monsters to obtain Kabala Clan Relic ▶ Find and travel to The Lost City\n(If you find The Lost City entrance first, just activate checkpoint and continue other objectives)",
+      "rewards": "Defeat Kabala +2 Passive Skill Points",
+      "notes": "(Tip) Snake monsters in The Lost City also drop Kabala Clan Relic"
+    },
+    {
+      "id": 124,
+      "order": 124,
+      "area": "The Lost City",
+      "purpose": "Find and travel to Buried Shrines",
+      "rewards": "",
+      "notes": "(Optional) Open the Golden Tomb chest Uncut Spirit Gem (Lv.6)\n(Optional) Defeat the Ninth Treasure of Keth beetle monster Random Jewel"
+    },
+    {
+      "id": 125,
+      "order": 125,
+      "area": "Buried Shrines",
+      "purpose": "Find and travel to Heart of Keth, defeat Azarian ▶ Interact with the Water Goddess ▶ Obtain Water Essence ▶ Town Portal ▶ Speak to Zarka for reward ▶ Use Desert Map to travel to Mastodon Badlands",
+      "rewards": "Give Water Essence to Zarka Uncut Support Gem (Lv.2)",
+      "notes": "(Tip) League content reward: Lesser Jeweller's Orb\n(Tip) A good area for gaining experience.\n(Optional) Open the Protected Sarcophagus Uncut Support Gem (Lv.2)\n(Optional) Elemental Offering — water/fire/lightning chest gives the matching Resistance Ring"
+    },
+    {
+      "id": 126,
+      "order": 126,
+      "area": "Valley of the Titans",
+      "purpose": "Follow the wall and activate 3 Ancient Seals ▶ Find and activate WP ▶ Place relic on the Medallion ▶ Find and travel to The Titan Grotto\n(0.5.0) Proceed in the direction the first titan face you see is looking, activate the seal, use the portal that appears to return to the start, then activate all 3 seals",
+      "rewards": "Place relic +1 Charm Slot + Selectable Reward (30% increased Charm Charges gained or 30% increased Charm Effect Duration, changeable)",
+      "notes": "Behind the Waypoint, insert the Medallion (Kavala/Sun Clan Relic to obtain a choice reward: Mana Flask, Charm Regeneration)."
+    },
+    {
+      "id": 127,
+      "order": 127,
+      "area": "The Titan Grotto",
+      "purpose": "Find and defeat Zalmarath ▶ Obtain Flame Ruby ▶ Town Portal ▶ Speak to Zarka ▶ Use Desert Map to travel to Traitor's Passage ▶ Use Horn at the caravan's bow ▶ Use Desert Map to travel to Deshar",
+      "rewards": "Speak to Zarka Uncut Support Gem (Lv.2)",
+      "notes": "(Optional) Titan's Sword Lesser Iron Rune"
+    },
+    {
+      "id": 128,
+      "order": 128,
+      "area": "Mastodon Badlands",
+      "purpose": "Follow the wall while hunting wolf monsters to obtain Sun Clan Relic ▶ Find and travel to The Bone Pits",
+      "rewards": "",
+      "notes": "(Optional) Find Lightless Passage to travel to The Well of Souls, activate WP\n(Optional) Fossilized Monument Uncut Support Gem (Lv.2)\n(Tip) Wolf monsters in The Bone Pits also drop Sun Clan Relic"
+    },
+    {
+      "id": 129,
+      "order": 129,
+      "area": "The Bone Pits",
+      "purpose": "Travel to the opposite side and defeat Ekbab/Iktab ▶ Obtain Mastodon Tusk ▶ Town Portal ▶ Speak to Zarka ▶ Use Desert Map to travel to Valley of the Titans",
+      "rewards": "Speak to Zarka Uncut Support Gem (Lv.2)",
+      "notes": ""
+    },
+    {
+      "id": 130,
+      "order": 130,
+      "area": "Deshar",
+      "purpose": "Find Fallen Dekhara and take the Final Letter ▶ Find and enter Path of Mourning ▶ Town Portal ▶ Show the letter to Shambrin ▶ Return through the portal",
+      "rewards": "Show letter to Shambrin +2 Passive Skill Points",
+      "notes": "(Tip) Map good for farming experience points\n(Tip) The fallen Dekara holding the Final Letter is located on the ground near the large tower"
+    },
+    {
+      "id": 131,
+      "order": 131,
+      "area": "Path of Mourning",
+      "purpose": "Find and travel to The Spires of Deshar",
+      "rewards": "",
+      "notes": "(Optional) Open the Silent Urn Uncut Support Gem (Lv.2)\n(Tip) The Spires of Deshar is usually located in line with the starting point"
+    },
+    {
+      "id": 132,
+      "order": 132,
+      "area": "The Spires of Deshar",
+      "purpose": "Find and interact with the Sisters of Garukhan ▶ Find and defeat Tor Gul ▶ Town Portal ▶ Use Desert Map to travel to The Dreadnought",
+      "rewards": "Sisters of Garukhan Lightning Resistance +10%",
+      "notes": "(Tip) 경험치 파밍에 좋은 맵"
+    },
+    {
+      "id": 133,
+      "order": 133,
+      "area": "The Dreadnought",
+      "purpose": "Find and defeat Jamanra, the Abomination ▶ Speak to Asala ▶ Town Portal ▶ Speak to the Hooded One at 11 o'clock outside the Ardura Caravan ▶ Speak to Asala to travel to Sandswept Marsh\n(0.5.0) Dreadnought Vanguard has been removed; Jamanra, the Abomination is now defeated in The Dreadnought",
+      "rewards": "",
+      "notes": "(Tip) If under-leveled, reach the final checkpoint and recall it to level up ~28Lv"
+    }
+  ],
+  "3": [
+    {
+      "id": 138,
+      "order": 138,
+      "area": "Sandswept Marsh",
+      "purpose": "Find and travel to Ziggurat Encampment ▶ Travel to Jungle Ruins",
+      "rewards": "",
+      "notes": "(Optional) Defeat Rootdredge at the Dirty Ritual Uncut Skill Gem (Lv.9)\n(Optional) Interact with the corpse on the Hanging Tree Random Magic Ring\n(Optional) Open the Orok Campfire chest Lesser Jeweller's Orb"
+    },
+    {
+      "id": 139,
+      "order": 139,
+      "area": "Jungle Ruins",
+      "purpose": "Find and activate WP ▶ Find and defeat Mighty Silverfist ▶ Travel to The Venom Crypts near the WP\n(0.5.0) Speaking to the explorer at the Explorer's Camp marks the next destination on your minimap",
+      "rewards": "Defeat Silverfist +2 Passive Skill Points",
+      "notes": "(Tip) League content reward: Orb of Alchemy\n(Optional) Interact with the corpse at the jungle grave, then speak to Servi and choose a Rare Belt\n(Tip) If Mighty Silverfist is too tough, skip and return later"
+    },
+    {
+      "id": 140,
+      "order": 140,
+      "area": "The Venom Crypts",
+      "purpose": "Find the corpse and obtain Corpse-snake Venom ▶ Town Portal ▶ Speak to Servi ▶ WP to Jungle Ruins ▶ Find and travel to Infested Barrens",
+      "rewards": "Speak to Servi Choose: Stun / Elemental Ailment / Mana Regen",
+      "notes": "(Tip) If you can't find the corpse along the walls, it may be in the center\n(Tip) Servi's selection cannot be changed — choose carefully later\n(Optional) Open the reward Sarcophagus in the room containing several sarcophagi to obtain an Uncut Support Gem (Lv.3)"
+    },
+    {
+      "id": 141,
+      "order": 141,
+      "area": "Infested Barrens",
+      "purpose": "Find and activate WP ▶ Find and travel to Chimeral Wetlands",
+      "rewards": "",
+      "notes": "(Tip) League content reward: Exalted Orb\n(Tip) Clear the monsters at Troubled Camp, then talk to the NPC to reveal the entrance to Chimeral Wetlands on your minimap"
+    },
+    {
+      "id": 142,
+      "order": 142,
+      "area": "Chimeral Wetlands",
+      "purpose": "Find and just activate WP at The Temple of Chaos ▶ Find and defeat Xyclucian, the Chimera ▶ Travel to Jiquani's Machinarium at the back",
+      "rewards": "Defeat Xyclucian Inscribed Ultimatum of Chimeral (Ascendancy quest)",
+      "notes": "(Tip) Complete the Ascendancy at The Temple of Chaos when available"
+    },
+    {
+      "id": 143,
+      "order": 143,
+      "area": "Jiquani's Machinarium",
+      "purpose": "Obtain Small Soul Core and interact with the Stone Altar ▶ Find and obtain 2 more Small Soul Cores ▶ Activate Stone Altar, find and defeat Blackjaw ▶ Activate Stone Altar, travel to Jiquani's Sanctum",
+      "rewards": "Defeat Blackjaw Fire Resistance +10%",
+      "notes": "(Tip) Soul Cores are lost on death\n(Tip) Recalling the checkpoint helps locate Soul Cores faster, but the cores you carry are lost — use them first before recalling"
+    },
+    {
+      "id": 144,
+      "order": 144,
+      "area": "Jiquani's Sanctum",
+      "purpose": "Activate WP ▶ Obtain 2 Medium Soul Core ▶ Activate the 2 generators ▶ Respawn at the entrance checkpoint ▶ Activate Large Soul Core ▶ Defeat Zicoatl, Warden of the Core ▶ Obtain Large Soul Core ▶ WP to Jungle Ruins ▶ Activate Stone Altar ▶ Travel to The Matlan Waterways nearby",
+      "rewards": "",
+      "notes": "(Tip) Soul Cores are lost on death\n(Tip) Recalling the checkpoint helps locate Soul Cores faster, but the cores you carry are lost — use them first before recalling\n(Tip) After activating both generators, recalling from the entrance saves waiting time"
+    },
+    {
+      "id": 145,
+      "order": 145,
+      "area": "The Matlan Waterways",
+      "purpose": "Activate canal levers as you go ▶ Find the entrance to The Azak Bog and enter\n(0.5.0) Reported change: Canal levers are changed to pressure plates, just step on them",
+      "rewards": "",
+      "notes": "(Tip) Checkpoints are spaced far apart — be careful not to die"
+    },
+    {
+      "id": 146,
+      "order": 146,
+      "area": "The Drowned City",
+      "purpose": "Find and defeat the boss at The Molten Vault ▶ Recall Checkpoint ▶ Return to The Drowned City ▶ Find and travel to Apex of Filth",
+      "rewards": "",
+      "notes": "(Tip) League content reward: Uncut Support Gem (Level 3)\n(Tip) Inside The Molten Vault, pick up the Frost Core and interact with the 2 magma flows: Uncut Support Gem (Lv.3) and a Rare Ring\n(Tip) Following the road makes finding the objective easier\nThe Molten Vault boss is once-per-league. After defeating, speak to Oswald to unlock Reforging Bench"
+    },
+    {
+      "id": 147,
+      "order": 147,
+      "area": "The Azak Bog",
+      "purpose": "Enter from The Matlan Waterways ▶ Find and defeat Ignagduk, the Bog Witch ▶ Return to The Matlan Waterways ▶ Activate the remaining canal levers to the end of the map ▶ Activate the final large canal lever ▶ Town Portal ▶ Descend stairs near the well and speak to Alva ▶ Travel to The Drowned City",
+      "rewards": "Defeat Ignagduk Spirit +30 / Lv.10 Spirit Gem\nGive Ignagduk's Dreadful Spear to Servi Charm Selection",
+      "notes": "(Tip) Map good for farming experience points\n(Tip) If Ignagduk is too difficult, interact with the altar for temporary Fire Resistance +25%"
+    },
+    {
+      "id": 148,
+      "order": 148,
+      "area": "Apex of Filth",
+      "purpose": "Find and defeat The Queen of Filth ▶ Obtain Temple Door Idol ▶ Town Portal ▶ Descend stairs near the well and interact with the door ▶ Travel to Temple of Kopec",
+      "rewards": "",
+      "notes": ""
+    },
+    {
+      "id": 149,
+      "order": 149,
+      "area": "Temple of Kopec",
+      "purpose": "Find the staircases at the triangular layout's vertices and move twice ▶ Defeat Ketzuli ▶ Speak to Alva ▶ Investigate the pedestal ▶ Town Portal ▶ Portal at town center ▶ Descend stairs and travel to Utzaal",
+      "rewards": "",
+      "notes": "It's fine to portal back to town while Alva is investigating the pedestal"
+    },
+    {
+      "id": 150,
+      "order": 150,
+      "area": "Utzaal",
+      "purpose": "Hunt Vaal Goliath monsters to obtain Sacrificial Heart ▶ Find and defeat Viper Napuatzi ▶ Find and travel to Aggorat",
+      "rewards": "",
+      "notes": "(Tip) Vaal Goliaths in Aggorat also drop Sacrificial Heart"
+    },
+    {
+      "id": 151,
+      "order": 151,
+      "area": "Aggorat",
+      "purpose": "Find the Sacrificial Altar, obtain Sacrificial Dagger and interact ▶ Find and travel to The Black Chambers",
+      "rewards": "Interact with Sacrificial Altar +2 Passive Skill Points",
+      "notes": "(Tip) Following the red canal makes finding The Black Chambers easier\n(Tip) A good area for leveling up by repeatedly recalling the checkpoint"
+    },
+    {
+      "id": 152,
+      "order": 152,
+      "area": "The Black Chambers",
+      "purpose": "Find and defeat Doryani ▶ Town Portal ▶ Speak to Doryani ▶ Speak to Alva to travel to Kingsmarch",
+      "rewards": "",
+      "notes": "(Tip) You may portal to town immediately after the kill\n(Tip) Level 41 Finishing Recommendation"
+    }
+  ],
+  "4": [
+    {
+      "id": 60,
+      "order": 60,
+      "area": "Isle of Kin",
+      "purpose": "Find and travel to Volcanic Warrens",
+      "rewards": "",
+      "notes": "(Tip) A good area for gaining experience.\n(Tip) Sulphite Tower grants movement speed, added lightning damage, and elemental resistance buffs until next zone (lost on death)\n(Optional) Open the Abandoned Dig chest Lesser Jeweller's Orb\n(Optional) Defeat the Beast Pen rare monster Uncut Skill Gem (Lv.12) / Uncut Support Gem (Lv.4)\n(Optional) Find and defeat The Blind Beast, obtain Blank Greater Rune, give to Dannig in town Greater Rune (since 0.4 this replaces the former passive point reward)\n(Required) Interact with Flayed Sailor to obtain Torn Map Piece ▶ Give it to Dannig to progress the map-piece quest"
+    },
+    {
+      "id": 61,
+      "order": 61,
+      "area": "Volcanic Warrens",
+      "purpose": "Find and defeat Krutog, Lord of Kin ▶ Town Portal ▶ Speak to The Hooded One ▶ Speak to Makoru to sail to Arastas",
+      "rewards": "",
+      "notes": "(Optional) Defeat the Volcanic Nest monster Rare Ruby Ring *Usually appears in line with the entrance"
+    },
+    {
+      "id": 62,
+      "order": 62,
+      "area": "Eye of Hinekora",
+      "purpose": "Speak to Matiki ▶ Interact with the Passage Well ▶ Follow the path through 3 skill trials ▶ At the crossroads, pay respects at the Silent Hall ▶ Find and travel to Halls of the Dead",
+      "rewards": "Pay respects at Silent Hall Maximum Mana 5% increased",
+      "notes": "(Tip) When you find the waterfall, open the chest behind it to obtain an Uncut Spirit Gem (Lv.12)\n(Tip) League content reward: Chaos Orb\nEye of Hinekora opens only after freeing Matiki in Singing Caverns (Matiki's location changes each league; in the 0.5 league it is Singing Caverns on Whakapanu Island)"
+    },
+    {
+      "id": 63,
+      "order": 63,
+      "area": "Halls of the Dead",
+      "purpose": "Complete 3 trials along the map perimeter ▶ Find and defeat Yama The White at the map's end and obtain Silver Coin ▶ Travel to Trial of the Ancestors inside ▶ Speak to Navali ▶ Return to Ship button ▶ Speak to Makoru to sail to Shrike Island",
+      "rewards": "3 trials Choose +5 Various Stats or +5% Resistance\nGive Silver Coin to Navali +2 Weapon Set Passive Skill Points",
+      "notes": "(Tip) Collect the blank tattoo from each of the 3 trials, then interact with the totem to choose your reward — choice cannot be changed"
+    },
+    {
+      "id": 64,
+      "order": 64,
+      "area": "Whakapanu Island",
+      "purpose": "Find and travel to Singing Caverns",
+      "rewards": "Give the Shark Fin to Kaimana Kaom's Lesson (30% increased Global Armour, Evasion and Energy Shield) or Rakiata's Lesson (15% of Armour also applies to Elemental Damage / Gain Deflection Rating equal to 12% of Evasion Rating / 12% faster start of Energy Shield recharge): choose one (cannot be changed)",
+      "notes": "(Required) Defeat the Great White One in the Shark Pit to obtain the Shark Fin, then give it to Kaimana in Ngakanu (see Rewards) *If Kaimana isn't in Ngakanu, look in town\n(Optional) Defeat the Crab Cavern monster Uncut Support Gem (Lv.4)\n(Required) Interact with Petrified Pirate to obtain Frayed Map Piece ▶ Give it to Dannig to progress the map-piece quest"
+    },
+    {
+      "id": 65,
+      "order": 65,
+      "area": "Singing Caverns",
+      "purpose": "Defeat Diamora, Song of Death ▶ Speak to Matiki ▶ Return to Ship ▶ Speak to Matiki/Makoru to sail to Eye of Hinekora",
+      "rewards": "",
+      "notes": "(Optional) Open the Beckoning Clam to obtain Resonating Pearl, then speak to Rog in town Rare Pearlescent Amulet"
+    },
+    {
+      "id": 66,
+      "order": 66,
+      "area": "Shrike Island",
+      "purpose": "Find and defeat Scourge of the Skies at the map's end ▶ Return to Ship button ▶ Speak to Makoru to sail to Abandoned Prison",
+      "rewards": "",
+      "notes": "(Tip) League content reward: Uncut Support Gem (Level 4)\n(Required) Interact with Corpse Nest to obtain Ragged Map Piece ▶ Give it to Dannig to progress the map-piece quest"
+    },
+    {
+      "id": 67,
+      "order": 67,
+      "area": "Abandoned Prison",
+      "purpose": "Defeat monsters to obtain Chapel Key ▶ Find the chapel and interact with the Goddess of Justice ▶ Find and travel to Solitary Confinement",
+      "rewards": "Goddess of Justice Choose Flask Mana or Life Recovery 30% increased",
+      "notes": ""
+    },
+    {
+      "id": 68,
+      "order": 68,
+      "area": "Solitary Confinement",
+      "purpose": "Find and defeat The Prisoner at the map's end ▶ Return to Ship button ▶ Speak to Makoru to sail to Isle of Kin",
+      "rewards": "",
+      "notes": "(Tip) Follow the walls where the waves crash for easier navigation\nWhen The Prisoner's HP drops below 50%, interact with the ballista 3 times to defeat him"
+    },
+    {
+      "id": 69,
+      "order": 69,
+      "area": "Arastas",
+      "purpose": "Speak to Lorandis ▶ Enter the building, exit and proceed ▶ Leave town and interact with the 2 bells ▶ Find and defeat Torvian ▶ Travel inward to The Excavation",
+      "rewards": "",
+      "notes": "(Optional) Interact with the Evening Bell 3 Exalted Orbs\n(Optional) Interact with the Morning Bell 3 Exalted Orbs *The other bell is in a straight line opposite the one you found\n(Tip) Use the boss's stone-throwing attack to remove buffers atop the watchtower"
+    },
+    {
+      "id": 70,
+      "order": 70,
+      "area": "The Excavation",
+      "purpose": "Follow the walls to find and defeat Benedictus ▶ Travel inward and wait, then speak to the Hooded One ▶ Town Portal ▶ Speak to Rodri on the ship to sail to Ngakanu",
+      "rewards": "",
+      "notes": "(Tip) Map good for farming experience points"
+    },
+    {
+      "id": 71,
+      "order": 71,
+      "area": "Ngakanu",
+      "purpose": "Find and travel to Heart of the Tribe",
+      "rewards": "",
+      "notes": "(Tip) Exit the large building, run diagonally past the fence gate, reach the boundary, and follow it to find the destination easily"
+    },
+    {
+      "id": 72,
+      "order": 72,
+      "area": "Heart of the Tribe",
+      "purpose": "Defeat Tavakai ▶ Watch the Hooded One heal Tavakai and Makoru ▶ Return to Kingsmarch ▶ Speak to the Hooded One ▶ Speak to Makoru to sail to Oriath Harbour (Act 5)",
+      "rewards": "",
+      "notes": "(Tip) If you find a checkpoint while heading up, search in the opposite direction.\nAfter arriving at Oriath Harbour, head inland and speak to the Hooded One."
+    },
+    {
+      "id": 95,
+      "order": 95,
+      "area": "Kingsmarch",
+      "purpose": "Speak to Doryani ▶ Speak to Alva to obtain Boat Charter ▶ Speak to Makoru on the ship to sail to Kedge Bay\n(If you missed Alva's dialogue, follow Rog to obtain the Boat Charter.)",
+      "rewards": "",
+      "notes": "(Tip) Act 4 zones can be cleared in any order.\n          To reach Eye of Hinekora you must rescue Matiki by defeating a specific island boss.\n          (The boss to defeat and zone rewards may change each league.)\n          This guide is based on the 0.5 league."
+    },
+    {
+      "id": 96,
+      "order": 96,
+      "area": "Kedge Bay",
+      "purpose": "Find and travel to Journey's End at the map's end",
+      "rewards": "",
+      "notes": "(Tip) League content reward: Exalted Orb\n(Required) Interact with Dead Man's Chest to obtain Ripped Map Piece ▶ Give it to Dannig to progress the map-piece quest (0.5.0)"
+    },
+    {
+      "id": 97,
+      "order": 97,
+      "area": "Journey's End",
+      "purpose": "Find and defeat Captain Hartlin at the map's end ▶ Obtain Verisium Ingots ▶ Town Portal ▶ Speak to Dannig to obtain Verisium Spikes ▶ WP to Journey's End ▶ Speak to Tujen ▶ Speak to Captain Hartlin ▶ Interact with the totem to complete the encounter ▶ Town Portal ▶ Speak to Tujen ▶ Speak to Makoru on the ship to Sail to Whakapanu Island",
+      "rewards": "Speak to Tujen +2 Weapon Set Passive Skill Points / Uncut Skill Gem (Lv.13)",
+      "notes": ""
+    }
+  ],
+  "10": [
+    {
+      "id": 153,
+      "order": 153,
+      "area": "Oriath Harbour",
+      "purpose": "Head inland ▶ Speak to The Hooded One ▶ Reach the city walls ▶ Free Cedrus from the cross and speak to him ▶ Defeat Odyg, the Watch Sergeant ▶ Enter The Hideaway",
+      "rewards": "",
+      "notes": "(Boss) Odyg, the Watch Sergeant — Physical & Fire damage"
+    },
+    {
+      "id": 154,
+      "order": 154,
+      "area": "The Hideaway",
+      "purpose": "Follow Cedrus ▶ Speak to Cedrus and The Hooded One ▶ Travel to Slums of Theopolis",
+      "rewards": "",
+      "notes": "Act 5 town hub (pick up and turn in Elwynian and Varric side quests)"
+    },
+    {
+      "id": 155,
+      "order": 155,
+      "area": "Slums of Theopolis",
+      "purpose": "Find and enter The Cisterns",
+      "rewards": "",
+      "notes": "(Boss) Ursea, Matron of the Slumborn — Physical damage"
+    },
+    {
+      "id": 156,
+      "order": 156,
+      "area": "The Cisterns",
+      "purpose": "Defeat The Vermin Lord ▶ Find and enter Plaza of Patrons",
+      "rewards": "Restoring the Supply · Destroy the roach nest on the water wheel ▶ Claim and drink the Mysterious Vial from Elwynian in The Hideaway ▶ 5% increased maximum Life",
+      "notes": "(Optional) Rat Eater: investigate Rafe's forbidden treasure in The Cisterns"
+    },
+    {
+      "id": 157,
+      "order": 157,
+      "area": "Plaza of Patrons",
+      "purpose": "Find the entrance to Eternal Pantheon. For the permanent reward, summon and speak to Cedrus in the plaza ▶ Visit The Grand Arena",
+      "rewards": "",
+      "notes": "(Boss) The Profane Colossus — Physical damage, Cold resistant, Fire weak"
+    },
+    {
+      "id": 158,
+      "order": 158,
+      "area": "The Grand Arena",
+      "purpose": "Defeat Thrax, Cyclops of Trarthus ▶ Pick up Veronica ▶ Claim and use the Book of Specialisation in The Hideaway ▶ Continue from Plaza of Patrons to Eternal Pantheon",
+      "rewards": "Use Book of Specialisation +2 Weapon Set Passive Skill Points",
+      "notes": "(Boss) Thrax, Cyclops of Trarthus — Physical & Fire damage"
+    },
+    {
+      "id": 159,
+      "order": 159,
+      "area": "Eternal Pantheon",
+      "purpose": "Find the Temple of Innocence ▶ Summon and follow Cedrus and The Hooded One ▶ Speak to Innocence ▶ Enter The Hallowed Tombs",
+      "rewards": "",
+      "notes": "(Boss) Phanos, Last Disciple of Auria — Physical & Fire damage, Fire resistant"
+    },
+    {
+      "id": 160,
+      "order": 160,
+      "area": "The Hallowed Tombs",
+      "purpose": "Continue to Gardens of Cecilia. For the +40 Spirit reward, visit Blighted Crypt",
+      "rewards": "",
+      "notes": "(Boss) Caelus, Blighted Knight — Physical, Fire & Lightning damage\n(Optional) Blood Beneath the Tombs: summon Varric ▶ use the Blood Basin, then defeat the Sanguar Acolyte"
+    },
+    {
+      "id": 161,
+      "order": 161,
+      "area": "Blighted Crypt",
+      "purpose": "Summon and speak to Elwynian ▶ Find the Source of the Blight ▶ Slay the waves to destroy Heart of the Blight ▶ Defeat the Blighted Abomination ▶ Pick up and consume Gemcrust Skull ▶ Claim the reward from Elwynian in The Hideaway ▶ From The Hallowed Tombs, enter Gardens of Cecilia",
+      "rewards": "Consume Gemcrust Skull +40 to Spirit\nSpeak to Elwynian Uncut Skill Gem (candidate)",
+      "notes": "(Optional) Rat Eater: investigate Rafe's clue in Blighted Crypt"
+    },
+    {
+      "id": 162,
+      "order": 162,
+      "area": "Gardens of Cecilia",
+      "purpose": "Find and enter Fallen Estates",
+      "rewards": "",
+      "notes": "Area level 57 · Waypoint"
+    },
+    {
+      "id": 163,
+      "order": 163,
+      "area": "Fallen Estates",
+      "purpose": "Reach the gate ▶ Summon Cedrus and Elwynian ▶ Speak to Cedrus ▶ Enter Estate of the High Templar. Reading the book in the bedroom gives an objective to find Den of Pleasure",
+      "rewards": "",
+      "notes": "Den of Pleasure (+2 Weapon Set Passive Skill Points) connects from Fallen Estates or The Undercroft"
+    },
+    {
+      "id": 164,
+      "order": 164,
+      "area": "Estate of the High Templar",
+      "purpose": "Speak to Elwynian ▶ Search the estate for 4 Busts ▶ Meet Elwynian in the dining hall ▶ Place the busts on the plinths ▶ Defeat Siro, the Tortured Beast ▶ Enter The Undercroft",
+      "rewards": "",
+      "notes": "(Boss) Siro, the Tortured Beast — Physical damage, Fire resistant"
+    },
+    {
+      "id": 165,
+      "order": 165,
+      "area": "The Undercroft",
+      "purpose": "Find the exit to Cradle of the Nine. To visit Den of Pleasure from here, open the secret entrance",
+      "rewards": "",
+      "notes": "(Optional) Rat Eater: speak to the delirious man (Rafe) about Blighted Crypt, Den of Pleasure and The Cisterns"
+    },
+    {
+      "id": 166,
+      "order": 166,
+      "area": "Den of Pleasure",
+      "purpose": "Defeat Armando, the Showman ▶ Pick up and use the Book of Specialisation ▶ Rejoin the main route via Fallen Estates or The Undercroft",
+      "rewards": "Use Book of Specialisation +2 Weapon Set Passive Skill Points",
+      "notes": "(Boss) Armando, the Showman — Physical & Fire damage, Fire resistant\n(Optional) Rat Eater: investigate Rafe's clue in Den of Pleasure"
+    },
+    {
+      "id": 167,
+      "order": 167,
+      "area": "Cradle of the Nine",
+      "purpose": "Summon and speak to Cedrus ▶ Witness the Rite of Choosing ▶ Go to the sarcophagus and speak to Essie ▶ Defeat Paulius, Protector of the Nine ▶ Inspect the ancient sarcophagus ▶ Speak to Innocence ▶ Watch the transference ▶ Speak to The Hooded One and Innocence ▶ Enter The Procession Hall",
+      "rewards": "",
+      "notes": "(Boss) Paulius, Protector of the Nine — Physical damage"
+    },
+    {
+      "id": 168,
+      "order": 168,
+      "area": "The Procession Hall",
+      "purpose": "Defeat Nero, Pontifex of Utopia ▶ Enter Noble Terraces",
+      "rewards": "Defeat Nero, Pontifex of Utopia Lesser Jeweller's Orb",
+      "notes": "(Boss) Nero, Pontifex of Utopia — Physical, Fire & Lightning damage, Lightning resistant"
+    },
+    {
+      "id": 169,
+      "order": 169,
+      "area": "Noble Terraces",
+      "purpose": "Find the Sea Gate ▶ Witness Lumerius's speech ▶ Defeat Magnus, Gavel of the Saviour ▶ Use the lever to open the Sea Gate ▶ Enter Square of the Saviour",
+      "rewards": "",
+      "notes": "(Boss) Magnus, Gavel of the Saviour — Physical & Cold damage, Cold resistant, Lightning weak"
+    },
+    {
+      "id": 170,
+      "order": 170,
+      "area": "Square of the Saviour",
+      "purpose": "Speak to The Hooded One ▶ Approach the Beast ▶ Defeat Lumerius, the Saviour ▶ Witness Oriana and the Beast ▶ Travel to All That Remains (Act 6)",
+      "rewards": "",
+      "notes": "(Boss) Lumerius, the Saviour — Physical, Fire & Lightning damage, Chaos weak"
+    },
+    {
+      "id": 171,
+      "order": 171,
+      "area": "(Optional) Conquerors Quests — Varric",
+      "purpose": "Speak to Varric in The Hideaway ▶ Gather supplies and speak to Varric to enter each raid area ▶ Defeat enemy forces and commander ▶ At the Twilight Watchtower, speak to Varric ▶ Loot the key and open the treasure vault",
+      "rewards": "Conquerors treasure vault loot (A Call to Arms · Eternal Servants)",
+      "notes": "(A Call to Arms) Enslavement Quarry (Valen, the Dread Carnifex) · Twilight Watchtower (Pruvius, the Unbroken)\n(Eternal Servants) Garrisoned Estate (Gemling Commander Tyrox) · Heretical Temple (Kyros, the Ruptured)"
+    },
+    {
+      "id": 180,
+      "order": 180,
+      "area": "Fallen Estates",
+      "purpose": "Reach the gate ▶ Summon Cedrus and Elwynian ▶ Speak to Cedrus ▶ Enter Estate of the High Templar",
+      "rewards": "",
+      "notes": "Area level 57 · Waypoint"
+    }
+  ],
+  "11": [
+    {
+      "id": 172,
+      "order": 172,
+      "area": "All That Remains",
+      "purpose": "Speak to The Hooded One ▶ Enter Corrupted Expanse",
+      "rewards": "",
+      "notes": "Act 6 town hub"
+    },
+    {
+      "id": 173,
+      "order": 173,
+      "area": "Corrupted Expanse",
+      "purpose": "Explore Corrupted Expanse ▶ Speak to the Hooded One ▶ Enter Asala's Dream, Doryani's Dream and Tavakai's Dream to rescue all three companions ▶ Return and speak to the Hooded One ▶ Enter Oriana's Dream",
+      "rewards": "",
+      "notes": "Complete all three companion dreams (Lv 61) before entering Oriana's Dream (Lv 63)"
+    },
+    {
+      "id": 174,
+      "order": 174,
+      "area": "Asala's Dream",
+      "purpose": "Explore Asala's Dream ▶ Find the cocoon and speak to the Hooded One if prompted ▶ Defeat Asala, the Divine Sekhema ▶ Open the cocoon ▶ Speak to Asala ▶ Return to Corrupted Expanse",
+      "rewards": "",
+      "notes": "(Boss) Asala, the Divine Sekhema — Physical & Cold damage, Cold resistant, Lightning weak"
+    },
+    {
+      "id": 175,
+      "order": 175,
+      "area": "Doryani's Dream",
+      "purpose": "Explore Doryani's Dream ▶ Find the cocoon and speak to the Hooded One if prompted ▶ Defeat Doryani, the Prodigium ▶ Open the cocoon ▶ Speak to Doryani ▶ Return to Corrupted Expanse",
+      "rewards": "",
+      "notes": "(Boss) Doryani, the Prodigium — Physical, Fire & Lightning damage, Fire & Lightning resistant"
+    },
+    {
+      "id": 176,
+      "order": 176,
+      "area": "Tavakai's Dream",
+      "purpose": "Explore Tavakai's Dream ▶ Find the cocoon and speak to the Hooded One if prompted ▶ Defeat Tavakai, the Ngakuramakoi ▶ Open the cocoon ▶ Speak to Tavakai ▶ Return to Corrupted Expanse",
+      "rewards": "",
+      "notes": "(Boss) Tavakai, the Ngakuramakoi — Physical & Fire damage"
+    },
+    {
+      "id": 177,
+      "order": 177,
+      "area": "Oriana's Dream",
+      "purpose": "Find Oriana, speak to her and listen ▶ Defeat Oriana, the Fractured ▶ Enter Domain of the Beast",
+      "rewards": "Use Book of Specialisation +2 Weapon Set Passive Skill Points",
+      "notes": "(Boss) Oriana, the Fractured — Physical damage (Church of the Fractured permanent reward)"
+    },
+    {
+      "id": 178,
+      "order": 178,
+      "area": "Domain of the Beast",
+      "purpose": "Search for the Beast and enter Nexus of Nightmare",
+      "rewards": "",
+      "notes": "Area level 64 · Waypoint"
+    },
+    {
+      "id": 179,
+      "order": 179,
+      "area": "Nexus of Nightmare",
+      "purpose": "Find the Beast ▶ Defeat The Beast ▶ Watch The Hooded One ▶ Speak to Doryani ▶ Travel to The Ziggurat Refuge (Endgame)",
+      "rewards": "",
+      "notes": "(Final Boss) The Beast — Phase 1 Physical / Phase 2 Physical, Fire, Cold & Lightning damage"
+    }
+  ]
+}
