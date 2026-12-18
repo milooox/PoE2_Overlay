@@ -30,28 +30,21 @@ from settings_window import ChangelogWindow, SettingsWindow
 from ui_theme import THEME, MODULE_DEFS, enable_dark_titlebar, make_glass_card_image
 import updater
 
-APP_VERSION = "1.0.7"
+APP_VERSION = "1.0.8"
 DEFAULT_GITHUB_REPO = "milooox/PoE2_Overlay"
 
 RELEASE_NOTES_V105 = [
-    ("🔧 Poprawka stabilności (Myszka PoE 2)", [
-        "Usunięto globalny hook rolki myszy (WH_MOUSE_LL), który potrafił zamrozić kursor w Windowsie.",
-        "Auto-kliker działa teraz bezpiecznie wyłącznie pod przytrzymaniem scrolla (MMB) w oknie PoE 2.",
+    ("💎 Ekspedycja, Alloye i szybkość skanowania", [
+        "Naprawiono wycenę Alloyów (Swift, Expansive, Mystic, Prismatic, Cyclonic, Runic) oraz Soul Cores z poe.ninja.",
+        "Przyspieszono skanowanie run (prekomputacja wzorców + rozgrzewanie OCR w tle).",
+        "Dodano mały loader '⏳ Skanowanie...' na nakładce Ekspedycji podczas pracy skanera.",
     ]),
-    ("🗺️ Nowy moduł: Poradnik Kampanii (poe2way.com)", [
-        "Pełna checklista 6 aktów (90 kroków) z podkrokami i wyróżnionymi nagrodami.",
-        "Nieinwazyjne śledzenie Client.txt: automatyczne wykrywanie stref i dialogów NPC.",
-        "Opcjonalny OCR Quest Trackera oraz kompaktowa, pływająca nakładka nad grą.",
+    ("🌐 Połączenie z PoE Trade (Steam)", [
+        "Naprawiono błąd 'Python.Runtime.Loader.Initialize' (odblokowanie DLL + automatyczny fallback na Microsoft Edge).",
     ]),
-    ("🎛️ Ustawienia (⚙️) i zarządzanie modułami", [
-        "Nowe okno Ustawień z 4 zakładkami na kalibrację, skróty, ścieżki i aktualizacje.",
-        "Możliwość włączania/wyłączania poszczególnych modułów (Frenzy, Ekspedycja, Filtry, Kampania).",
-        "Automatyczne sprawdzanie aktualizacji z podświetlonym przyciskiem na pasku głównym.",
-    ]),
-    ("🎨 Odświeżony interfejs i bezpieczeństwo", [
-        "Nowe tło PoE 2 z efektem matowego szkła na kartach i ciemnym paskiem tytułu.",
-        "Poprawka PoE Trade dla gemów (gem_level), obsługa do 10 run w wierszu i bezpieczniejszy updater.",
-        "Naprawiony błąd skrótu klawiszowego doklejający 'Alt +' przy włączonym NumLock.",
+    ("🔧 Poprawki stabilności (Myszka PoE 2)", [
+        "Usunięto globalny hook rolki myszy (WH_MOUSE_LL) — auto-kliker działa bezpiecznie pod trzymaniem scrolla (MMB).",
+        "Zarządzanie aktywnymi modułami w Ustawieniach (⚙️) oraz podświetlany przycisk aktualizacji.",
     ]),
 ]
 
