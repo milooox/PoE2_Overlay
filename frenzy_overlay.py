@@ -466,9 +466,10 @@ class PoE2HelperApp:
         self.log_box.delete("1.0", "end")
         self.log_box.configure(state="disabled")
 
-    def _make_card(self, parent, title: str) -> ctk.CTkFrame:
+    def _make_card(self, parent, title: str = "") -> ctk.CTkFrame:
         card = ctk.CTkFrame(parent, fg_color=THEME["BG_CARD"], corner_radius=10, border_width=1, border_color=THEME["BORDER_SUBTLE"])
-        ctk.CTkLabel(card, text=title, font=("Segoe UI", 13, "bold"), text_color=THEME["ACCENT_GOLD"]).pack(anchor="w", padx=14, pady=(10, 6))
+        if title:
+            ctk.CTkLabel(card, text=title, font=("Segoe UI", 13, "bold"), text_color=THEME["ACCENT_GOLD"]).pack(anchor="w", padx=14, pady=(10, 6))
         return card
 
     # ==================== ZAKŁADKA 1: FRENZY ====================
