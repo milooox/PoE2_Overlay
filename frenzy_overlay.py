@@ -26,7 +26,8 @@ from market_prices import EXPEDITION_RUNE_TIERS, MarketDatabase
 from mouse_helper import MouseScrollClicker, is_poe2_foreground
 from quest_ocr_tracker import QuestOcrTracker
 from rune_scanner import RuneScanner
-from settings_window import ChangelogWindow, ItemPriceWindow, SettingsWindow
+from settings_window import ChangelogWindow, ItemPriceWindow, SettingsWindow, StashScannerWindow
+from stash_scanner import detect_occupied_points, parse_stash_clipboard
 from item_price_checker import StatDatabase, build_trade_query, parse_poe2_clipboard
 from ui_theme import THEME, MODULE_DEFS, enable_dark_titlebar, make_glass_card_image
 import updater
@@ -715,6 +716,13 @@ class PoE2HelperApp:
             fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
             text_color=THEME["TEXT_MAIN"], font=("Segoe UI", 10), command=self._hide_exp_overlay,
         ).pack(side="right")
+
+        ctk.CTkButton(
+            f_ctrl, text="📦 Skaner Stasha (zakładki)", height=32, corner_radius=8,
+            fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
+            text_color=THEME["ACCENT_GOLD"], font=("Segoe UI", 11, "bold"),
+            command=self._open_stash_scanner,
+        ).pack(fill="x", padx=14, pady=(0, 12))
 
         f_sum = self._make_card(self.root, "◆ Ściągawka Tierów Run (ikony Ekspedycji)")
         f_sum.configure(width=812, height=164)
@@ -2170,6 +2178,102 @@ class PoE2HelperApp:
                 self.root.after(0, lambda: callback(summary, "\n".join(lines), True))
             except Exception as e:
                 self.root.after(0, lambda err=str(e): callback(f"Błąd zapytania: {err}", "", False))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _open_stash_scanner(self) -> None:
+        if getattr(self, "_stash_win", None) and self._stash_win.winfo_exists():
+            self._stash_win.focus_force()
+            return
+        self._stash_win = StashScannerWindow(self)
+
+    def _select_stash_area(self) -> None:
+        RegionSelector(self.root, "Zaznacz samą siatkę Stasha (bez nagłówków zakładek)", self._on_stash_selected)
+
+    def _on_stash_selected(self, bbox: tuple[int, int, int, int]) -> None:
+        self.cfg["stash_bbox"] = list(bbox)
+        self._save_config()
+        self._log(f"[Stash] Ustawiono obszar Stasha: {bbox}")
+
+    def _read_clipboard_sync(self) -> str:
+        ev = threading.Event()
+        res = [""]
+        def _grab():
+            try:
+                res[0] = self.root.clipboard_get()
+            except Exception:
+                res[0] = ""
+            ev.set()
+        self.root.after(0, _grab)
+        ev.wait(timeout=0.5)
+        return res[0]
+
+    def _start_stash_scan(self, tabs_count: int, skip_gems: bool, skip_currency: bool, on_progress, on_done) -> None:
+        bbox = tuple(self.cfg.get("stash_bbox") or [int(self.sw * 0.01), int(self.sh * 0.13), int(self.sw * 0.34), int(self.sh * 0.70)])
+
+        def worker():
+            u32 = ctypes.windll.user32
+            # Daj użytkownikowi 2s na przełączenie do PoE 2 (lub poczekaj aż PoE 2 będzie aktywne)
+            for sec in range(20):
+                if u32.GetAsyncKeyState(0x1B) & 0x8000:
+                    self.root.after(0, lambda: on_done("Przerwano (Esc).", []))
+                    return
+                if is_poe2_foreground():
+                    break
+                time.sleep(0.1)
+
+            totals: dict[str, dict] = {}
+            aborted = False
+            for t_idx in range(tabs_count):
+                if (u32.GetAsyncKeyState(0x1B) & 0x8000) or not is_poe2_foreground():
+                    aborted = True
+                    break
+                grab = ImageGrab.grab(bbox=bbox, all_screens=True).convert("RGB")
+                pts = detect_occupied_points(grab, bbox)
+                self.root.after(0, lambda ti=t_idx + 1, n=len(pts): on_progress(f"Zakładka {ti}/{tabs_count}: znaleziono {n} slotów..."))
+                prev_raw = ""
+                for s_idx, (cx, cy) in enumerate(pts):
+                    if (u32.GetAsyncKeyState(0x1B) & 0x8000) or not is_poe2_foreground():
+                        aborted = True
+                        break
+                    u32.SetCursorPos(int(cx), int(cy))
+                    time.sleep(0.035)
+                    u32.keybd_event(0x11, 0, 0, 0)
+                    u32.keybd_event(0x43, 0, 0, 0)
+                    u32.keybd_event(0x43, 0, 2, 0)
+                    u32.keybd_event(0x11, 0, 2, 0)
+                    time.sleep(0.045)
+                    raw = self._read_clipboard_sync()
+                    if not raw or raw == prev_raw:
+                        continue
+                    prev_raw = raw
+                    parsed = parse_stash_clipboard(raw, skip_gems=skip_gems, skip_currency=skip_currency)
+                    if not parsed:
+                        continue
+                    name, qty, _ic = parsed
+                    info = self.market.parse_and_price_line(f"{qty}x {name}")
+                    if info:
+                        entry = totals.setdefault(name, {"qty": 0, "div": 0.0})
+                        entry["qty"] += qty
+                        entry["div"] += float(info["total_div"])
+                    if (s_idx + 1) % 6 == 0:
+                        self.root.after(0, lambda ti=t_idx + 1, si=s_idx + 1, n=len(pts): on_progress(f"Zakładka {ti}/{tabs_count} • Slot {si}/{n}"))
+                if aborted or t_idx + 1 >= tabs_count:
+                    break
+                # Przejdź do kolejnej zakładki strzałką w prawo
+                u32.keybd_event(0x27, 0, 0, 0)
+                u32.keybd_event(0x27, 0, 2, 0)
+                time.sleep(0.28)
+
+            sum_div = sum(v["div"] for v in totals.values())
+            sorted_items = sorted(totals.items(), key=lambda kv: kv[1]["div"], reverse=True)
+            lines = [
+                f"{v['qty']:>4}x {k:<32} {self.market.format_price(v['div'])}"
+                for k, v in sorted_items
+            ]
+            status_prefix = "Przerwano (Esc) • " if aborted else ""
+            summary = f"{status_prefix}💰 Suma Stasha: {self.market.format_price(sum_div)} ({sum_div:.2f} div, {len(sorted_items)} typów)"
+            self.root.after(0, lambda: on_done(summary, lines))
 
         threading.Thread(target=worker, daemon=True).start()
 

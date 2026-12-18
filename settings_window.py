@@ -430,3 +430,100 @@ class ItemPriceWindow(ctk.CTkToplevel):
             return
         self.lbl_result.configure(text=summary, text_color=THEME["TIER_A"] if is_ok else "#e67e22")
         self.lbl_listings.configure(text=listings_txt)
+
+
+class StashScannerWindow(ctk.CTkToplevel):
+    """Okno skanera wartości zakładek Stasha (zwykłe 12x12, Runy, Esencje, bez API GGG)."""
+
+    def __init__(self, app) -> None:
+        super().__init__(app.root)
+        self.app = app
+        self.title("Skaner Stasha — PoE2 Helper")
+        self.geometry("540x540")
+        self.resizable(False, False)
+        self.configure(fg_color=THEME["BG_ROOT"])
+        try:
+            self.attributes("-alpha", 0.96)
+        except Exception:
+            pass
+        enable_dark_titlebar(self)
+        self.after(50, self.focus_force)
+
+        top = ctk.CTkFrame(self, fg_color=THEME["BG_CARD"], corner_radius=10, border_width=1, border_color=THEME["BORDER_SUBTLE"])
+        top.pack(fill="x", padx=14, pady=(12, 8))
+
+        r1 = ctk.CTkFrame(top, fg_color="transparent")
+        r1.pack(fill="x", padx=12, pady=(10, 6))
+        ctk.CTkLabel(r1, text="Liczba zakładek (→):", font=("Segoe UI", 11, "bold"), text_color=THEME["TEXT_MAIN"]).pack(side="left")
+        self.var_tabs = tk.StringVar(value="1")
+        ctk.CTkEntry(
+            r1, textvariable=self.var_tabs, width=48, height=28, justify="center",
+            fg_color=THEME["BG_INNER"], border_color=THEME["BORDER_SUBTLE"], text_color=THEME["ACCENT_GOLD"],
+        ).pack(side="left", padx=(8, 12))
+        ctk.CTkButton(
+            r1, text="📐 Zaznacz obszar Stasha", width=175, height=28, corner_radius=8,
+            fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
+            font=("Segoe UI", 10, "bold"), command=self.app._select_stash_area,
+        ).pack(side="right")
+
+        r2 = ctk.CTkFrame(top, fg_color="transparent")
+        r2.pack(fill="x", padx=12, pady=(0, 10))
+        self.var_skip_gems = tk.BooleanVar(value=True)
+        self.var_skip_cur = tk.BooleanVar(value=True)
+        ctk.CTkCheckBox(
+            r2, text="Pomiń Gemy", variable=self.var_skip_gems,
+            fg_color=THEME["BTN_PRIMARY"], border_color=THEME["BORDER_SUBTLE"], font=("Segoe UI", 11),
+        ).pack(side="left", padx=(0, 16))
+        ctk.CTkCheckBox(
+            r2, text="Pomiń Currency", variable=self.var_skip_cur,
+            fg_color=THEME["BTN_PRIMARY"], border_color=THEME["BORDER_SUBTLE"], font=("Segoe UI", 11),
+        ).pack(side="left")
+
+        self.btn_start = ctk.CTkButton(
+            self, text="▶ Skanuj otwarty Stash (przerwij: Esc)", height=38, corner_radius=10,
+            fg_color=THEME["BTN_PRIMARY"], hover_color=THEME["BTN_PRIMARY_HOVER"],
+            font=("Segoe UI", 12, "bold"), command=self._start,
+        )
+        self.btn_start.pack(fill="x", padx=14, pady=(0, 8))
+
+        self.lbl_status = ctk.CTkLabel(
+            self, text="Otwórz pierwszą zakładkę w PoE 2, zaznacz raz obszar Stasha i kliknij Skanuj.",
+            font=("Segoe UI", 11, "bold"), text_color=THEME["ACCENT_GOLD"],
+            fg_color=THEME["BG_CARD"], corner_radius=8, height=36,
+        )
+        self.lbl_status.pack(fill="x", padx=14, pady=(0, 8))
+
+        self.list_box = ctk.CTkTextbox(
+            self, fg_color=THEME["BG_CARD"], text_color=THEME["TEXT_MAIN"],
+            font=("Consolas", 10), corner_radius=10, border_width=1, border_color=THEME["BORDER_SUBTLE"],
+            state="disabled",
+        )
+        self.list_box.pack(fill="both", expand=True, padx=14, pady=(0, 12))
+
+    def _start(self) -> None:
+        try:
+            cnt = max(1, min(30, int(self.var_tabs.get().strip() or "1")))
+        except ValueError:
+            cnt = 1
+        self.btn_start.configure(state="disabled", text="⏳ Przełącz na PoE 2 (2s) / Esc przerywa...")
+        self.app._start_stash_scan(
+            tabs_count=cnt,
+            skip_gems=bool(self.var_skip_gems.get()),
+            skip_currency=bool(self.var_skip_cur.get()),
+            on_progress=self._on_progress,
+            on_done=self._on_done,
+        )
+
+    def _on_progress(self, msg: str) -> None:
+        if self.winfo_exists():
+            self.lbl_status.configure(text=msg, text_color=THEME["TIER_S"])
+
+    def _on_done(self, total_str: str, lines: list[str]) -> None:
+        if not self.winfo_exists():
+            return
+        self.btn_start.configure(state="normal", text="▶ Skanuj otwarty Stash (przerwij: Esc)")
+        self.lbl_status.configure(text=total_str, text_color=THEME["TIER_A"])
+        self.list_box.configure(state="normal")
+        self.list_box.delete("1.0", "end")
+        self.list_box.insert("end", "\n".join(lines) if lines else "Nie znaleziono wycenionych pozycji.")
+        self.list_box.configure(state="disabled")

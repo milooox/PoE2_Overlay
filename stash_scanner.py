@@ -1,0 +1,70 @@
+import re
+import cv2
+import numpy as np
+from PIL import Image
+
+from item_price_checker import parse_poe2_clipboard
+
+
+def detect_occupied_points(grab: Image.Image, bbox: tuple[int, int, int, int]) -> list[tuple[int, int]]:
+    """
+    Wykrywa zajęte sloty na dowolnej zakładce Stasha (zwykła 12x12, Runy, Esencje, Currency)
+    i zwraca listę współrzędnych ekranu (cx, cy) posortowaną wierszami od góry do dołu.
+    """
+    arr = np.asarray(grab.convert("RGB"))
+    if arr.size == 0:
+        return []
+    h, w = arr.shape[:2]
+    hsv = cv2.cvtColor(arr, cv2.COLOR_RGB2HSV)
+    mask = ((hsv[:, :, 2] > 85) | ((hsv[:, :, 1] > 90) & (hsv[:, :, 2] > 55))).astype(np.uint8) * 255
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+
+    num, _labels, stats, centroids = cv2.connectedComponentsWithStats(mask)
+    min_area = max(25, int((w * h) * 0.00025))
+    cands: list[tuple[float, float, int]] = []
+    for i in range(1, num):
+        area = int(stats[i, cv2.CC_STAT_AREA])
+        bw = int(stats[i, cv2.CC_STAT_WIDTH])
+        bh = int(stats[i, cv2.CC_STAT_HEIGHT])
+        if area >= min_area and bw >= 6 and bh >= 6:
+            cx, cy = float(centroids[i][0]), float(centroids[i][1])
+            cands.append((cx, cy, area))
+
+    # Tłumienie zbyt bliskich punktów (np. wieloczęściowe ikony w jednym slocie)
+    min_dist = max(14, int(w / 22))
+    cands.sort(key=lambda t: t[2], reverse=True)
+    kept: list[tuple[int, int]] = []
+    for cx, cy, _area in cands:
+        if any((cx - kx) ** 2 + (cy - ky) ** 2 < min_dist ** 2 for kx, ky in kept):
+            continue
+        kept.append((int(round(cx)), int(round(cy))))
+
+    row_band = max(16, int(h / 18))
+    kept.sort(key=lambda p: (p[1] // row_band, p[0]))
+    x1, y1, _x2, _y2 = bbox
+    return [(x1 + px, y1 + py) for px, py in kept]
+
+
+def parse_stash_clipboard(text: str, skip_gems: bool = True, skip_currency: bool = True) -> tuple[str, int, str] | None:
+    """
+    Parsuje opis przedmiotu ze Stasha (Ctrl+C).
+    Zwraca (nazwa_do_wyceny, ilość, item_class) albo None jeśli pominięty / nie-przedmiot.
+    """
+    item = parse_poe2_clipboard(text)
+    if not item:
+        return None
+    ic_low = item.item_class.lower()
+    if skip_gems and "gem" in ic_low:
+        return None
+    if skip_currency and ("currency" in ic_low and "socketable" not in ic_low and "rune" not in item.base_type.lower() and "essence" not in item.base_type.lower()):
+        return None
+
+    qty = 1
+    m = re.search(r"^Stack Size:\s*(\d+)\s*/", text, re.MULTILINE | re.IGNORECASE)
+    if m:
+        qty = max(1, int(m.group(1)))
+
+    name = item.base_type or item.name
+    if not name:
+        return None
+    return name, qty, item.item_class

@@ -1,0 +1,55 @@
+import os
+import sys
+import unittest
+from PIL import Image
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from stash_scanner import detect_occupied_points, parse_stash_clipboard
+
+
+class TestStashScanner(unittest.TestCase):
+    def test_parse_stash_clipboard_skips_gems_and_currency(self) -> None:
+        gem_txt = """Item Class: Skill Gems
+Rarity: Gem
+Spark
+--------
+Level: 18"""
+        self.assertIsNone(parse_stash_clipboard(gem_txt, skip_gems=True, skip_currency=True))
+        self.assertIsNotNone(parse_stash_clipboard(gem_txt, skip_gems=False, skip_currency=True))
+
+        cur_txt = """Item Class: Stackable Currency
+Rarity: Currency
+Exalted Orb
+--------
+Stack Size: 15/20"""
+        self.assertIsNone(parse_stash_clipboard(cur_txt, skip_gems=True, skip_currency=True))
+        res_cur = parse_stash_clipboard(cur_txt, skip_gems=True, skip_currency=False)
+        self.assertEqual(res_cur, ("Exalted Orb", 15, "Stackable Currency"))
+
+    def test_parse_stash_clipboard_keeps_runes_and_essences_with_stack(self) -> None:
+        rune_txt = """Item Class: Socketable
+Rarity: Currency
+Greater Glacial Rune
+--------
+Stack Size: 4/10"""
+        res = parse_stash_clipboard(rune_txt, skip_gems=True, skip_currency=True)
+        self.assertEqual(res, ("Greater Glacial Rune", 4, "Socketable"))
+
+        ess_txt = """Item Class: Stackable Currency
+Rarity: Currency
+Greater Essence of Torment
+--------
+Stack Size: 3/10"""
+        res2 = parse_stash_clipboard(ess_txt, skip_gems=True, skip_currency=True)
+        self.assertEqual(res2, ("Greater Essence of Torment", 3, "Stackable Currency"))
+
+    def test_detect_occupied_points_on_empty_image(self) -> None:
+        empty = Image.new("RGB", (300, 300), (15, 18, 24))
+        self.assertEqual(detect_occupied_points(empty, (100, 100, 400, 400)), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
