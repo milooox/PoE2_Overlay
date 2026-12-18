@@ -197,6 +197,7 @@ class PoE2HelperApp:
         self.root.configure(fg_color=THEME["BG_ROOT"])
         self.root.geometry("860x580")
         self.root.resizable(False, False)
+        self.root.attributes("-alpha", 0.93)
         self.root.protocol("WM_DELETE_WINDOW", self._quit)
         self.logs_visible = False
         self._apply_app_icon()
@@ -500,7 +501,7 @@ class PoE2HelperApp:
         )
 
         f_disp = self._make_card(self.root, "🖥 Wygląd nakładki")
-        f_disp.configure(width=400, height=388)
+        f_disp.configure(width=400, height=248)
         f_disp.pack_propagate(False)
 
         s1 = ctk.CTkFrame(f_disp, fg_color="transparent")
@@ -526,7 +527,7 @@ class PoE2HelperApp:
         ).pack(side="right", padx=6, pady=6)
 
         f_mouse = self._make_card(self.root, "🖱️ Myszka PoE 2 (aktywna w oknie gry)")
-        f_mouse.configure(width=400, height=388)
+        f_mouse.configure(width=400, height=248)
         f_mouse.pack_propagate(False)
 
         self.var_mouse_wheel = tk.BooleanVar(value=bool(self.cfg.get("mouse_wheel_click", False)))
@@ -717,7 +718,7 @@ class PoE2HelperApp:
         ).pack(side="right", padx=(0, 12))
 
         f_list = self._make_card(self.root, "🎛️ Filtry kasynowe PoE 2")
-        f_list.configure(width=812, height=384)
+        f_list.configure(width=812, height=318)
         f_list.pack_propagate(False)
         self.filter_install_btns: dict[str, ctk.CTkButton] = {}
         dst_dir = self._poe2_filters_dir()
