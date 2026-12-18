@@ -503,7 +503,7 @@ class PoE2HelperApp:
         if not self._is_module_enabled("frenzy"):
             if getattr(self, "running", False):
                 self._toggle_running()
-            self.mouse_clicker.configure(wheel_enabled=False, hold_mmb_enabled=False)
+            self.mouse_clicker.configure(hold_mmb_enabled=False)
         else:
             self._apply_mouse_settings()
 
@@ -606,22 +606,15 @@ class PoE2HelperApp:
         self._apply_glass(f_mouse, 436, 134, 400, 248)
         f_mouse.pack_propagate(False)
 
-        self.var_mouse_wheel = tk.BooleanVar(value=bool(self.cfg.get("mouse_wheel_click", False)))
         self.var_mouse_hold = tk.BooleanVar(value=bool(self.cfg.get("mouse_hold_mmb", False)))
         btn_map_rev = {"left": "LPM", "right": "PPM", "both": "LPM + PPM"}
         self.var_mouse_btn = tk.StringVar(value=btn_map_rev.get(str(self.cfg.get("mouse_btn_mode", "left")), "LPM"))
 
         ctk.CTkSwitch(
-            f_mouse, text="Rolka góra/dół → Klik (1:1)", variable=self.var_mouse_wheel,
-            progress_color=THEME["BTN_PRIMARY"], button_color=THEME["TEXT_MAIN"],
-            font=("Segoe UI", 11), text_color=THEME["TEXT_MAIN"], command=self._on_mouse_setting_changed,
-        ).pack(anchor="w", padx=14, pady=(6, 10))
-
-        ctk.CTkSwitch(
             f_mouse, text="Trzymaj Scroll (MMB) → Auto-klik", variable=self.var_mouse_hold,
             progress_color=THEME["BTN_PRIMARY"], button_color=THEME["TEXT_MAIN"],
             font=("Segoe UI", 11), text_color=THEME["TEXT_MAIN"], command=self._on_mouse_setting_changed,
-        ).pack(anchor="w", padx=14, pady=(0, 12))
+        ).pack(anchor="w", padx=14, pady=(12, 16))
 
         brow = ctk.CTkFrame(f_mouse, fg_color="transparent")
         brow.pack(fill="x", padx=14, pady=(0, 14))
@@ -642,7 +635,6 @@ class PoE2HelperApp:
 
     def _on_mouse_setting_changed(self) -> None:
         btn_map = {"LPM": "left", "PPM": "right", "LPM + PPM": "both"}
-        self.cfg["mouse_wheel_click"] = bool(self.var_mouse_wheel.get())
         self.cfg["mouse_hold_mmb"] = bool(self.var_mouse_hold.get())
         self.cfg["mouse_btn_mode"] = btn_map.get(str(self.var_mouse_btn.get()), "left")
         self._save_config()
@@ -650,7 +642,6 @@ class PoE2HelperApp:
 
     def _apply_mouse_settings(self) -> None:
         self.mouse_clicker.configure(
-            wheel_enabled=bool(self.cfg.get("mouse_wheel_click", False)),
             hold_mmb_enabled=bool(self.cfg.get("mouse_hold_mmb", False)),
             button_mode=str(self.cfg.get("mouse_btn_mode", "left")),
         )
