@@ -58,6 +58,30 @@ class TestMarketPrices(unittest.TestCase):
         self.assertIsNone(self.db.parse_and_price_line("Unique Jewellery"))
         self.assertIsNone(self.db.parse_and_price_line("ab"))
 
+    def test_refresh_survives_single_category_http_failure(self) -> None:
+        import io
+        import json
+        from unittest.mock import patch
+
+        def fake_urlopen(req, timeout=10):
+            if "type=Runes" in req.full_url:
+                raise OSError("HTTP 502 Bad Gateway")
+            payload = {
+                "core": {"rates": {"exalted": 210, "chaos": 30}, "items": [{"id": "ex", "name": "Exalted Orb"}]},
+                "lines": [{"id": "ex", "primaryValue": 0.005}],
+            }
+            buf = io.BytesIO(json.dumps(payload).encode("utf-8"))
+            buf.__enter__ = lambda s=buf: s
+            buf.__exit__ = lambda *a: False
+            return buf
+
+        db = MarketDatabase()
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            cnt = db.refresh()
+        self.assertGreaterEqual(cnt, 2)
+        self.assertEqual(db.chaos_per_div, 30.0)
+        self.assertIn("Runes:", db.last_error or "")
+
 
 if __name__ == "__main__":
     unittest.main()

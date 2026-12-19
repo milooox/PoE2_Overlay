@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime
+import os
 import re
 import statistics
 import xml.etree.ElementTree as ET
@@ -459,8 +460,10 @@ _POB_SLOT_MAP = {
 }
 
 
-def parse_pob_xml_full(xml_path: str) -> dict:
+def parse_pob_xml_full(xml_path: str, max_bytes: int = 5 * 1024 * 1024) -> dict:
     """Odczytuje braki do capa 75% oraz statystyki obecnie założonych przedmiotów z PoB 2 (.xml)."""
+    if os.path.getsize(xml_path) > max_bytes:
+        raise ValueError("Plik PoB XML przekracza dopuszczalny rozmiar 5 MB.")
     tree = ET.parse(xml_path)
     root = tree.getroot()
     stats: dict[str, float] = {}

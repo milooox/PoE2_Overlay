@@ -1,7 +1,8 @@
+import atexit
 import base64
 import ctypes
-import hashlib
 import http.server
+import itertools
 import json
 import os
 import shutil
@@ -11,11 +12,263 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
 TRADE_URL = "https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast"
 API_SEARCH = "/api/trade2/search/poe2/Conquerors%20of%20Wraeclast"
+MAX_POST_BYTES = 131072
+_CDP_SEQ = itertools.count(1)
+
+
+def is_allowed_loopback_request(headers, expected_port: int) -> bool:
+    """Weryfikuje, że żądanie pochodzi z lokalnego klienta, a nie z przeglądarki (CSRF / DNS Rebinding)."""
+    if headers.get("Origin") or headers.get("Sec-Fetch-Site") == "cross-site":
+        return False
+    host = (headers.get("Host") or "").strip().lower()
+    if host and host not in (
+        f"127.0.0.1:{expected_port}",
+        "127.0.0.1",
+        f"localhost:{expected_port}",
+        "localhost",
+    ):
+        return False
+    return True
+
+
+def read_validated_json_body(headers, rfile, max_bytes: int = MAX_POST_BYTES) -> tuple[str | None, str | None, int]:
+    """
+    Odczytuje i waliduje ciało JSON żądania POST.
+    Zwraca (body_str, error_msg, http_status).
+    """
+    raw_len = headers.get("Content-Length", "0") or "0"
+    try:
+        clen = int(raw_len)
+    except ValueError:
+        return None, "Niepoprawny Content-Length", 400
+    if clen <= 0:
+        return None, "Puste ciało żądania", 400
+    if clen > max_bytes:
+        return None, f"Payload przekracza limit {max_bytes} bajtów", 413
+    body = rfile.read(clen).decode("utf-8", errors="replace")
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        return None, "Niepoprawny format JSON", 400
+    if not isinstance(parsed, dict):
+        return None, "Oczekiwano obiektu JSON", 400
+    return body, None, 200
+
+
+class TradeBridgeClient:
+    """Wątkowo bezpieczny klient HTTP do lokalnego serwera Trade Bridge z pamięcią podręczną wycen."""
+
+    def __init__(self, port: int = 18765, cache_path: str | None = None) -> None:
+        self.port = int(port)
+        self.cache_path = cache_path
+        self._cache_lock = threading.Lock()
+        self._stats_lock = threading.Lock()
+        self.cache: dict[str, tuple[float, float, str]] = {}
+        if cache_path:
+            self.load_cache(cache_path)
+
+    @property
+    def base_url(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+    def load_cache(self, path: str | None = None, max_age_sec: float = 1800.0) -> dict[str, tuple[float, float, str]]:
+        target = path or self.cache_path
+        if not target or not os.path.isfile(target):
+            return {}
+        try:
+            with open(target, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            now = time.time()
+            loaded = {
+                k: (float(v[0]), float(v[1]), str(v[2]))
+                for k, v in raw.items()
+                if isinstance(v, list) and len(v) == 3 and now - float(v[0]) < max_age_sec
+            }
+            with self._cache_lock:
+                self.cache = loaded
+                return dict(self.cache)
+        except Exception:
+            return {}
+
+    def save_cache(self, path: str | None = None, max_age_sec: float = 1800.0) -> None:
+        target = path or self.cache_path
+        if not target:
+            return
+        try:
+            now = time.time()
+            with self._cache_lock:
+                clean = {k: list(v) for k, v in self.cache.items() if now - v[0] < max_age_sec}
+            with open(target, "w", encoding="utf-8") as f:
+                json.dump(clean, f)
+        except Exception:
+            pass
+
+    def get_cached(self, key: str, max_age_sec: float = 1800.0) -> tuple[float, str] | None:
+        now = time.time()
+        with self._cache_lock:
+            entry = self.cache.get(key)
+            if entry and (now - entry[0] < max_age_sec):
+                return entry[1], entry[2]
+        return None
+
+    def set_cached(self, key: str, div_val: float, price_str: str, persist: bool = True) -> None:
+        with self._cache_lock:
+            self.cache[key] = (time.time(), float(div_val), str(price_str))
+        if persist:
+            self.save_cache()
+
+    def _get_json(self, rel_path: str, timeout: float = 10.0) -> dict:
+        req = urllib.request.Request(f"{self.base_url}{rel_path}", method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            try:
+                err_body = json.loads(e.read().decode("utf-8", errors="ignore"))
+                if isinstance(err_body, dict) and err_body.get("error"):
+                    return err_body
+            except Exception:
+                pass
+            return {"error": f"HTTP {e.code}"}
+
+    def _post_json(self, rel_path: str, payload: dict, timeout: float = 15.0) -> dict:
+        raw = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(
+            f"{self.base_url}{rel_path}",
+            data=raw,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            try:
+                err_body = json.loads(e.read().decode("utf-8", errors="ignore"))
+                if isinstance(err_body, dict) and err_body.get("error"):
+                    return err_body
+            except Exception:
+                pass
+            return {"error": f"HTTP {e.code}"}
+
+    def is_alive(self, timeout: float = 1.0) -> bool:
+        try:
+            with urllib.request.urlopen(f"{self.base_url}/ping", timeout=timeout) as r:
+                return r.status == 200
+        except Exception:
+            return False
+
+    def show_window(self, timeout: float = 2.0) -> bool:
+        try:
+            res = self._get_json("/show", timeout=timeout)
+            return bool(res.get("ok"))
+        except Exception:
+            return False
+
+    def shutdown(self, timeout: float = 1.2) -> None:
+        try:
+            self._post_json("/shutdown", {"ok": True}, timeout=timeout)
+        except Exception:
+            pass
+
+    def get_stats(self, timeout: float = 10.0) -> dict:
+        return self._get_json("/stats", timeout=timeout)
+
+    def ensure_stats_loaded(self, stat_db, timeout: float = 10.0) -> bool:
+        if getattr(stat_db, "loaded", False):
+            return True
+        with self._stats_lock:
+            if getattr(stat_db, "loaded", False):
+                return True
+            sdata = self.get_stats(timeout=timeout)
+            if isinstance(sdata, dict) and sdata.get("result"):
+                stat_db.load_from_trade_json(sdata)
+            return bool(getattr(stat_db, "loaded", False))
+
+    def get_characters(self, timeout: float = 6.0) -> tuple[list[dict], str]:
+        try:
+            data = self._get_json("/characters", timeout=timeout)
+            if data.get("error"):
+                return [], str(data["error"])
+            chars = data.get("characters")
+            return (chars if isinstance(chars, list) else []), ""
+        except Exception as e:
+            return [], str(e)
+
+    def lookup(self, item_name: str, gem_lvl: int | None = None, timeout: float = 12.0) -> dict:
+        q = urllib.parse.quote(item_name)
+        rel = f"/lookup?q={q}"
+        if gem_lvl is not None and gem_lvl > 0:
+            rel += f"&gem_lvl={int(gem_lvl)}"
+        return self._get_json(rel, timeout=timeout)
+
+    def search_raw(self, payload: dict, timeout: float = 15.0) -> dict:
+        return self._post_json("/search_raw", payload, timeout=timeout)
+
+    def search_items(self, payload: dict, timeout: float = 12.0) -> dict:
+        return self._post_json("/search_items", payload, timeout=timeout)
+
+    def travel_hideout(self, token: str, timeout: float = 8.0) -> dict:
+        return self._post_json("/travel_hideout", {"token": token}, timeout=timeout)
+
+    def search_raw_with_relax(
+        self,
+        item,
+        filters: list[tuple[str, float | None]],
+        build_query_fn,
+        closing_event: threading.Event | None = None,
+        cancel_event: threading.Event | None = None,
+        relax_factor: float = 0.9,
+        delay_sec: float = 0.55,
+        timeout: float = 15.0,
+    ) -> tuple[dict, bool]:
+        """
+        Wysyła zapytanie /search_raw, a przy 0 ofert (bez błędu 429) ponawia raz z obniżonymi progami (domyślnie -10%).
+        Zwraca (response_dict, used_relaxed).
+        """
+        def _is_stopped() -> bool:
+            return (closing_event is not None and closing_event.is_set()) or (cancel_event is not None and cancel_event.is_set())
+
+        if _is_stopped():
+            return {"error": "aborted"}, False
+        res = self.search_raw(build_query_fn(item, filters), timeout=timeout)
+        if res.get("error"):
+            return res, False
+        prices = [p for p in (res.get("prices") or []) if isinstance(p, dict) and p.get("amount") is not None and p.get("currency")]
+        if prices or not filters or not any(mv is not None and mv > 0 for _sid, mv in filters):
+            return res, False
+        if closing_event is not None or cancel_event is not None:
+            waited = 0.0
+            while waited < delay_sec:
+                if _is_stopped():
+                    return {"error": "aborted"}, False
+                step = min(0.05, delay_sec - waited)
+                if closing_event is not None:
+                    if closing_event.wait(step):
+                        return {"error": "aborted"}, False
+                else:
+                    time.sleep(step)
+                waited += step
+        else:
+            time.sleep(delay_sec)
+        if _is_stopped():
+            return {"error": "aborted"}, False
+        relaxed = [(sid, round(mv * relax_factor, 1) if (mv is not None and mv > 0) else mv) for sid, mv in filters]
+        res2 = self.search_raw(build_query_fn(item, relaxed), timeout=timeout)
+        if res2.get("error"):
+            if "429" in str(res2.get("error", "")):
+                return res2, False
+            return res, False
+        prices2 = [p for p in (res2.get("prices") or []) if isinstance(p, dict) and p.get("amount") is not None and p.get("currency")]
+        if prices2:
+            return res2, True
+        return res, False
 
 
 def _unblock_pythonnet_dlls() -> None:
@@ -66,6 +319,7 @@ def _cdp_eval_js(cdp_port: int, expr: str) -> dict:
     host = parsed.hostname or "127.0.0.1"
     port = parsed.port or cdp_port
     path = parsed.path or "/"
+    req_id = next(_CDP_SEQ)
 
     sock = socket.create_connection((host, port), timeout=12)
     try:
@@ -87,7 +341,7 @@ def _cdp_eval_js(cdp_port: int, expr: str) -> dict:
             resp_buf += chunk
 
         payload = json.dumps({
-            "id": 1,
+            "id": req_id,
             "method": "Runtime.evaluate",
             "params": {"expression": expr, "returnByValue": True},
         }).encode("utf-8")
@@ -131,7 +385,7 @@ def _cdp_eval_js(cdp_port: int, expr: str) -> dict:
                 break
             if opcode == 0x1:
                 msg = json.loads(data.decode("utf-8"))
-                if msg.get("id") == 1:
+                if msg.get("id") == req_id:
                     val = msg.get("result", {}).get("result", {}).get("value")
                     return val if isinstance(val, dict) else {"error": "Pusta odpowiedź z Trade"}
         return {"error": "Brak odpowiedzi CDP"}
@@ -142,16 +396,34 @@ def _cdp_eval_js(cdp_port: int, expr: str) -> dict:
 def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) -> None:
     os.makedirs(storage_dir, exist_ok=True)
     _unblock_pythonnet_dlls()
-    win_ref = {"win": None, "cdp_port": None}
+    win_ref = {"win": None, "cdp_port": None, "edge_proc": None}
+    js_lock = threading.Lock()
 
-    def js_lookup(name: str, gem_lvl: int | None = None) -> dict:
+    def _cleanup_edge_proc() -> None:
+        proc = win_ref.get("edge_proc")
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+
+    atexit.register(_cleanup_edge_proc)
+
+    def _eval_js(js: str, empty_err: str = "Pusta odpowiedź z Trade") -> dict:
         win = win_ref["win"]
         cdp_port = win_ref["cdp_port"]
         if win is None and cdp_port is None:
             return {"error": "Brak okna WebView2"}
+        with js_lock:
+            try:
+                if win is not None:
+                    res = win.evaluate_js(js)
+                    return res if isinstance(res, dict) else {"error": empty_err}
+                return _cdp_eval_js(cdp_port, js)
+            except Exception as e:
+                return {"error": str(e)}
 
-        # Używamy synchronicznego XMLHttpRequest wewnątrz zalogowanej sesji Edge WebView2
-        # (pywebview evaluate_js nie czeka na async Promise)
+    def js_lookup(name: str, gem_lvl: int | None = None) -> dict:
         q_obj: dict = {
             "status": {"option": "available"},
             "term": name,
@@ -200,19 +472,9 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
             }}
         }})()
         """
-        try:
-            if win is not None:
-                res = win.evaluate_js(js)
-                return res if isinstance(res, dict) else {"error": "Pusta odpowiedź z Trade"}
-            return _cdp_eval_js(cdp_port, js)
-        except Exception as e:
-            return {"error": str(e)}
+        return _eval_js(js)
 
     def js_search_raw(payload_str: str) -> dict:
-        win = win_ref["win"]
-        cdp_port = win_ref["cdp_port"]
-        if win is None and cdp_port is None:
-            return {"error": "Brak okna WebView2"}
         js = f"""
         (function() {{
             try {{
@@ -244,19 +506,9 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
             }}
         }})()
         """
-        try:
-            if win is not None:
-                res = win.evaluate_js(js)
-                return res if isinstance(res, dict) else {"error": "Pusta odpowiedź z Trade"}
-            return _cdp_eval_js(cdp_port, js)
-        except Exception as e:
-            return {"error": str(e)}
+        return _eval_js(js)
 
     def js_search_items(payload_str: str, limit: int = 20) -> dict:
-        win = win_ref["win"]
-        cdp_port = win_ref["cdp_port"]
-        if win is None and cdp_port is None:
-            return {"error": "Brak okna WebView2"}
         lim = max(1, min(20, int(limit)))
         js = f"""
         (function() {{
@@ -312,19 +564,9 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
             }}
         }})()
         """
-        try:
-            if win is not None:
-                res = win.evaluate_js(js)
-                return res if isinstance(res, dict) else {"error": "Pusta odpowiedź z Trade"}
-            return _cdp_eval_js(cdp_port, js)
-        except Exception as e:
-            return {"error": str(e)}
+        return _eval_js(js)
 
     def js_travel_hideout(payload_str: str) -> dict:
-        win = win_ref["win"]
-        cdp_port = win_ref["cdp_port"]
-        if win is None and cdp_port is None:
-            return {"error": "Brak okna WebView2"}
         js = f"""
         (function() {{
             try {{
@@ -341,19 +583,9 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
             }}
         }})()
         """
-        try:
-            if win is not None:
-                res = win.evaluate_js(js)
-                return res if isinstance(res, dict) else {"error": "Pusta odpowiedź"}
-            return _cdp_eval_js(cdp_port, js)
-        except Exception as e:
-            return {"error": str(e)}
+        return _eval_js(js, empty_err="Pusta odpowiedź")
 
     def js_get_stats() -> dict:
-        win = win_ref["win"]
-        cdp_port = win_ref["cdp_port"]
-        if win is None and cdp_port is None:
-            return {"error": "Brak okna WebView2"}
         js = """
         (function() {
             try {
@@ -369,13 +601,32 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
             }
         })()
         """
-        try:
-            if win is not None:
-                res = win.evaluate_js(js)
-                return res if isinstance(res, dict) else {"error": "Pusta odpowiedź stats"}
-            return _cdp_eval_js(cdp_port, js)
-        except Exception as e:
-            return {"error": str(e)}
+        return _eval_js(js, empty_err="Pusta odpowiedź stats")
+
+    def js_get_characters() -> dict:
+        js = """
+        (function() {
+            try {
+                var xhr = new XMLHttpRequest();
+                xhr.open('GET', '/character-window/get-characters?realm=poe2', false);
+                xhr.send(null);
+                if (xhr.status < 200 || xhr.status >= 300) {
+                    return { error: 'Chars HTTP ' + xhr.status };
+                }
+                var parsed = JSON.parse(xhr.responseText);
+                if (Array.isArray(parsed)) {
+                    return { characters: parsed };
+                }
+                if (parsed && Array.isArray(parsed.characters)) {
+                    return { characters: parsed.characters };
+                }
+                return { error: (parsed && parsed.error && parsed.error.message) || 'Brak listy postaci' };
+            } catch (e) {
+                return { error: String(e) };
+            }
+        })()
+        """
+        return _eval_js(js, empty_err="Pusta odpowiedź postaci")
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, format, *args):
@@ -393,7 +644,7 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
                 pass
 
         def do_GET(self):
-            if self.headers.get("Origin") or self.headers.get("Sec-Fetch-Site") == "cross-site":
+            if not is_allowed_loopback_request(self.headers, port):
                 self._send_json({"error": "Forbidden"}, 403)
                 return
             parsed = urllib.parse.urlparse(self.path)
@@ -409,6 +660,8 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
                 self._send_json({"ok": True})
             elif parsed.path == "/stats":
                 self._send_json(js_get_stats())
+            elif parsed.path == "/characters":
+                self._send_json(js_get_characters())
             elif parsed.path == "/lookup":
                 qs = urllib.parse.parse_qs(parsed.query)
                 q = qs.get("q", [""])[0]
@@ -422,16 +675,20 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
                 self._send_json({"error": "Not found"}, 404)
 
         def do_POST(self):
-            if self.headers.get("Origin") or self.headers.get("Sec-Fetch-Site") == "cross-site":
+            if not is_allowed_loopback_request(self.headers, port):
                 self._send_json({"error": "Forbidden"}, 403)
                 return
             parsed = urllib.parse.urlparse(self.path)
+            if parsed.path == "/shutdown":
+                self._send_json({"ok": True})
+                _cleanup_edge_proc()
+                threading.Thread(target=lambda: os._exit(0), daemon=True).start()
+                return
             if parsed.path in ("/search_raw", "/search_items", "/travel_hideout"):
-                try:
-                    clen = max(0, min(int(self.headers.get("Content-Length", "0") or 0), 131072))
-                except ValueError:
-                    clen = 0
-                body = self.rfile.read(clen).decode("utf-8", errors="ignore")
+                body, err_msg, status_code = read_validated_json_body(self.headers, self.rfile)
+                if err_msg or body is None:
+                    self._send_json({"error": err_msg or "Invalid request"}, status_code)
+                    return
                 if parsed.path == "/search_items":
                     self._send_json(js_search_items(body))
                 elif parsed.path == "/travel_hideout":
@@ -483,6 +740,7 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
             "--no-default-browser-check",
         ]
         proc = subprocess.Popen(cmd)
+        win_ref["edge_proc"] = proc
         proc.wait()
 
 

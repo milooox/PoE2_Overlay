@@ -117,6 +117,69 @@ class TestOverlayLogic(unittest.TestCase):
         self.assertEqual(self.app.cfg["exp_hotkey"], "Q")
         self.app._save_config.assert_called_once_with()
 
+    def test_log_from_worker_thread_dispatches_to_tk_main_thread(self) -> None:
+        import threading
+        self.app.root = Mock()
+        self.app._closing_event = threading.Event()
+        self.app.log_box = Mock()
+
+        t = threading.Thread(target=lambda: self.app._log("Wpis z tła"))
+        t.start()
+        t.join(timeout=2.0)
+
+        self.app.log_box.insert.assert_not_called()
+        self.app.root.after.assert_called_once()
+
+    def test_quit_cleans_up_timers_trade_client_and_all_overlays(self) -> None:
+        import threading
+        self.app.running = True
+        self.app.hotkeys_active = True
+        self.app._closing_event = threading.Event()
+        self.app.mouse_clicker = Mock()
+        self.app._save_config = Mock()
+        self.app.root = Mock()
+        self.app._after_ids = ["after#1", "after#2"]
+        self.app.trade_proc = Mock()
+        self.app.trade_proc.poll.return_value = None
+        self.app.trade_client = Mock()
+        self.app.frenzy_ov = Mock()
+        self.app.exp_ov_ctrl = Mock()
+        self.app.stash_ov_ctrl = Mock()
+        self.app.map_toast_ctrl = Mock()
+        self.app.camp_ov_ctrl = Mock()
+
+        self.app._quit()
+
+        self.assertTrue(self.app._closing_event.is_set())
+        self.assertFalse(self.app.hotkeys_active)
+        self.assertEqual(self.app.root.after_cancel.call_count, 2)
+        self.app.trade_client.shutdown.assert_called_once()
+        self.app.trade_proc.terminate.assert_called_once()
+        self.app.map_toast_ctrl.destroy.assert_called_once()
+        self.app.stash_ov_ctrl.destroy.assert_called_once()
+
+    def test_embedded_base64_templates_decode_cleanly(self) -> None:
+        import base64
+        import io
+        f_raw = base64.b64decode(fo.FRENZY_TEMPLATE_B64)
+        f_im = Image.open(io.BytesIO(f_raw)).convert("RGB")
+        self.assertGreater(f_im.width, 10)
+        self.assertGreater(f_im.height, 10)
+        for name, b64 in fo.BUILTIN_RUNE_B64.items():
+            r_raw = base64.b64decode(b64)
+            r_im = Image.open(io.BytesIO(r_raw)).convert("RGB")
+            self.assertGreater(r_im.width, 10, f"Invalid rune image width for {name}")
+            self.assertGreater(r_im.height, 10, f"Invalid rune image height for {name}")
+
+    def test_cancel_stash_scan_sets_cancel_event(self) -> None:
+        import threading
+        self.app._stash_cancel_event = threading.Event()
+        self.app.lbl_stash_status = Mock()
+        self.app._log = Mock()
+        self.app._cancel_stash_scan()
+        self.assertTrue(self.app._stash_cancel_event.is_set())
+        self.app.lbl_stash_status.configure.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

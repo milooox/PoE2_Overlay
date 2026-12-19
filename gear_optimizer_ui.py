@@ -2,10 +2,8 @@
 from __future__ import annotations
 
 import ctypes
-import json
 import threading
 import tkinter as tk
-import urllib.request
 import webbrowser
 from tkinter import filedialog, simpledialog
 import customtkinter as ctk
@@ -246,13 +244,10 @@ class GearOptimizerWindow(ctk.CTkToplevel):
 
         def worker():
             try:
-                if not self.app._is_trade_bridge_alive():
+                if not self.app.trade_client.is_alive():
                     return
-                with urllib.request.urlopen(f"http://127.0.0.1:{self.app.trade_port}/stats", timeout=10) as r:
-                    sdata = json.loads(r.read().decode("utf-8"))
-                if isinstance(sdata, dict) and sdata.get("result"):
-                    self.app.stat_db.load_from_trade_json(sdata)
-                    self.after(0, self._refresh_perk_dropdown)
+                if self.app.trade_client.ensure_stats_loaded(self.app.stat_db, timeout=10.0):
+                    self.after(0, lambda: self._refresh_perk_dropdown() if self.winfo_exists() else None)
             except Exception:
                 pass
 
@@ -521,27 +516,22 @@ class GearOptimizerWindow(ctk.CTkToplevel):
 
         def worker():
             try:
-                if not self.app._is_trade_bridge_alive():
-                    self.after(0, lambda: self.lbl_status.configure(text="PoE Trade niepołączony — zaloguj się w ⚙️ Ustawienia.", text_color=THEME["BTN_DANGER"]))
+                if not self.app.trade_client.is_alive():
+                    self.after(0, lambda: self.lbl_status.configure(text="PoE Trade niepołączony — zaloguj się w ⚙️ Ustawienia.", text_color=THEME["BTN_DANGER"]) if self.winfo_exists() else None)
                     return
                 slot_offers = {}
                 for idx, skey in enumerate(chosen_slots):
+                    if self.app._closing_event.is_set():
+                        return
                     slbl = SLOT_DEFS[skey][0]
                     self.after(0, lambda i=idx + 1, tot=len(chosen_slots), sl=slbl: self.lbl_status.configure(
                         text=f"📡 [{i}/{tot}] Pobieram do 20 ofert dla: {sl}...", text_color=THEME["TIER_S"]
-                    ))
+                    ) if self.winfo_exists() else None)
                     payload = build_slot_search_payload(skey, budget, per_slot_filters.get(skey))
-                    req = urllib.request.Request(
-                        f"http://127.0.0.1:{self.app.trade_port}/search_items",
-                        data=json.dumps(payload).encode("utf-8"),
-                        headers={"Content-Type": "application/json"},
-                        method="POST",
-                    )
-                    with urllib.request.urlopen(req, timeout=12) as r:
-                        res = json.loads(r.read().decode("utf-8"))
+                    res = self.app.trade_client.search_items(payload, timeout=12.0)
                     if res.get("error"):
                         err = str(res["error"])
-                        self.after(0, lambda e=err: self.lbl_status.configure(text=f"Błąd PoE Trade: {e}", text_color=THEME["BTN_DANGER"]))
+                        self.after(0, lambda e=err: self.lbl_status.configure(text=f"Błąd PoE Trade: {e}", text_color=THEME["BTN_DANGER"]) if self.winfo_exists() else None)
                         return
                     parsed_list = []
                     for raw_it in (res.get("items") or []):
@@ -550,7 +540,8 @@ class GearOptimizerWindow(ctk.CTkToplevel):
                             parsed_list.append(oi)
                     slot_offers[skey] = mark_price_fixers(parsed_list)
                     if idx + 1 < len(chosen_slots):
-                        self.app._closing_event.wait(1.3)
+                        if self.app._closing_event.wait(1.3):
+                            return
 
                 self._last_slot_offers = slot_offers
                 self._last_constraints = constraints
@@ -564,9 +555,9 @@ class GearOptimizerWindow(ctk.CTkToplevel):
                     player_stats=player_stats,
                     skip_price_fixers=bool(self.var_skip_fixers.get()),
                 )
-                self.after(0, lambda sol=solutions: self._render_solutions(sol))
+                self.after(0, lambda sol=solutions: self._render_solutions(sol) if self.winfo_exists() else None)
             except Exception as e:
-                self.after(0, lambda err=str(e): self.lbl_status.configure(text=f"Błąd: {err}", text_color=THEME["BTN_DANGER"]))
+                self.after(0, lambda err=str(e): self.lbl_status.configure(text=f"Błąd: {err}", text_color=THEME["BTN_DANGER"]) if self.winfo_exists() else None)
             finally:
                 self.running_opt = False
                 self.after(0, lambda: self.btn_solve.configure(state="normal", text="🔍 Szukaj ofert i złóż najtańszy zestaw") if self.winfo_exists() else None)
@@ -702,19 +693,12 @@ class GearOptimizerWindow(ctk.CTkToplevel):
         if item.hideout_token:
             def worker():
                 try:
-                    req = urllib.request.Request(
-                        f"http://127.0.0.1:{self.app.trade_port}/travel_hideout",
-                        data=json.dumps({"token": item.hideout_token}).encode("utf-8"),
-                        headers={"Content-Type": "application/json"},
-                        method="POST",
-                    )
-                    with urllib.request.urlopen(req, timeout=8) as r:
-                        res = json.loads(r.read().decode("utf-8"))
+                    res = self.app.trade_client.travel_hideout(item.hideout_token, timeout=8.0)
                     if res.get("ok"):
                         self.after(0, lambda: self.lbl_status.configure(
                             text=f"✓ Teleport do Hideoutu wysłany — {item.title} podświetli się w sklepie!",
                             text_color=THEME["TIER_A"],
-                        ))
+                        ) if self.winfo_exists() else None)
                         return
                 except Exception:
                     pass
@@ -723,7 +707,7 @@ class GearOptimizerWindow(ctk.CTkToplevel):
                 self.after(0, lambda: self.lbl_status.configure(
                     text="Otwarto ofertę na PoE Trade (kliknij Travel to Hideout na stronie).",
                     text_color=THEME["TIER_S"],
-                ))
+                ) if self.winfo_exists() else None)
 
             threading.Thread(target=worker, daemon=True).start()
         elif item.trade_url:

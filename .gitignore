@@ -3,6 +3,8 @@ __pycache__/
 *.pyc
 build/
 dist/
+dist_latest/
+dist_release/
 *.spec
 *.exe
 *.zip
@@ -10,12 +12,14 @@ dist/
 # User runtime data & logs
 config.json
 *_cache.json
+stash_retry_queue.json
 custom_frenzy.png
 overlay.log
 *.log
 scan_logs/
 .local_debug
 trade_session/
+start_frenzy_overlay.bat
 # Domyślne wzorce run trzymamy w repozytorium
 _update_tmp/
 _apply_update.bat

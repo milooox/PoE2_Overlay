@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import threading
 import time
 import urllib.request
 
@@ -40,6 +41,7 @@ def normalize_name(text: str) -> str:
 
 class MarketDatabase:
     def __init__(self) -> None:
+        self._lock = threading.Lock()
         self.ex_per_div = 200.0
         self.chaos_per_div = 28.0
         # norm_name -> (display_name, div_value, category)
@@ -50,29 +52,39 @@ class MarketDatabase:
         new_items: dict[str, tuple[str, float, str]] = {}
         ex_rate = self.ex_per_div
         chaos_rate = self.chaos_per_div
+        errors: list[str] = []
 
         for cat in CATEGORIES:
             url = f"https://poe.ninja/poe2/api/economy/exchange/current/overview?league={LEAGUE}&type={cat}"
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+            try:
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+            except Exception as e:
+                errors.append(f"{cat}: {e}")
+                continue
+            if not isinstance(data, dict):
+                errors.append(f"{cat}: niepoprawna odpowiedź JSON")
+                continue
 
             if cat == "Currency":
-                rates = data.get("core", {}).get("rates", {})
+                rates = (data.get("core") or {}).get("rates") or {}
                 if rates.get("exalted"):
                     ex_rate = float(rates["exalted"])
                 if rates.get("chaos"):
                     chaos_rate = float(rates["chaos"])
 
             id_to_name: dict[str, str] = {}
-            for it in data.get("core", {}).get("items", []):
-                if it.get("id") and it.get("name"):
+            for it in (data.get("core") or {}).get("items") or []:
+                if isinstance(it, dict) and it.get("id") and it.get("name"):
                     id_to_name[it["id"]] = it["name"]
-            for it in data.get("items", []):
-                if it.get("id") and it.get("name"):
+            for it in data.get("items") or []:
+                if isinstance(it, dict) and it.get("id") and it.get("name"):
                     id_to_name[it["id"]] = it["name"]
 
-            for line in data.get("lines", []):
+            for line in data.get("lines") or []:
+                if not isinstance(line, dict):
+                    continue
                 iid = line.get("id")
                 val = line.get("primaryValue")
                 name = id_to_name.get(iid)
@@ -80,22 +92,28 @@ class MarketDatabase:
                     nkey = normalize_name(name)
                     new_items[nkey] = (name, float(val), cat)
 
+        if not new_items and errors:
+            self.last_error = "; ".join(errors[:3])
+            raise RuntimeError(self.last_error)
+
         # Upewnijmy się, że Divine Orb = 1.0
         new_items["divineorb"] = ("Divine Orb", 1.0, "Currency")
-        self.ex_per_div = ex_rate
-        self.chaos_per_div = chaos_rate
-        self.items = new_items
-        self.last_error = None
-        return len(self.items)
+        with self._lock:
+            self.ex_per_div = ex_rate
+            self.chaos_per_div = chaos_rate
+            self.items = new_items
+            self.last_error = "; ".join(errors[:3]) if errors else None
+            return len(self.items)
 
     def save_cache(self, path: str) -> None:
         try:
-            payload = {
-                "ts": time.time(),
-                "ex_per_div": self.ex_per_div,
-                "chaos_per_div": self.chaos_per_div,
-                "items": {k: list(v) for k, v in self.items.items()},
-            }
+            with self._lock:
+                payload = {
+                    "ts": time.time(),
+                    "ex_per_div": self.ex_per_div,
+                    "chaos_per_div": self.chaos_per_div,
+                    "items": {k: list(v) for k, v in self.items.items()},
+                }
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(payload, f)
         except Exception:
@@ -111,11 +129,14 @@ class MarketDatabase:
             items_raw = data.get("items") or {}
             if not items_raw:
                 return False, 0
-            self.ex_per_div = float(data.get("ex_per_div", self.ex_per_div))
-            self.chaos_per_div = float(data.get("chaos_per_div", self.chaos_per_div))
-            self.items = {k: (str(v[0]), float(v[1]), str(v[2])) for k, v in items_raw.items() if len(v) == 3}
+            loaded = {k: (str(v[0]), float(v[1]), str(v[2])) for k, v in items_raw.items() if len(v) == 3}
+            with self._lock:
+                self.ex_per_div = float(data.get("ex_per_div", self.ex_per_div))
+                self.chaos_per_div = float(data.get("chaos_per_div", self.chaos_per_div))
+                self.items = loaded
+                cnt = len(self.items)
             age = time.time() - float(data.get("ts", 0))
-            return age <= max_age_sec, len(self.items)
+            return age <= max_age_sec, cnt
         except Exception:
             return False, 0
 

@@ -1,3 +1,4 @@
+import threading
 import tkinter as tk
 import customtkinter as ctk
 from ui_theme import THEME, MODULE_DEFS, enable_dark_titlebar
@@ -10,7 +11,7 @@ class SettingsWindow(ctk.CTkToplevel):
         super().__init__(app.root)
         self.app = app
         self.title("Ustawienia — PoE2 Helper")
-        self.geometry("620x470")
+        self.geometry("640x525")
         self.resizable(False, False)
         self.configure(fg_color=THEME["BG_ROOT"])
         try:
@@ -214,11 +215,121 @@ class SettingsWindow(ctk.CTkToplevel):
         ctk.CTkLabel(
             parent, text="Ścieżki plików gry i OCR",
             font=("Segoe UI", 12, "bold"), text_color=THEME["ACCENT_GOLD"],
-        ).pack(anchor="w", padx=12, pady=(10, 8))
+        ).pack(anchor="w", padx=12, pady=(8, 6))
 
-        self._btn_sec(parent, "📁 Zmień folder filtrów PoE 2", self.app._choose_poe2_filters_dir, width=230).pack(anchor="w", padx=12, pady=(0, 8))
-        self._btn_sec(parent, "📜 Wskaż plik Client.txt", self.app._choose_client_txt, width=230).pack(anchor="w", padx=12, pady=(0, 8))
-        self._btn_sec(parent, "📍 Zaznacz obszar Quest Trackera (OCR)", self.app._select_quest_area, width=250).pack(anchor="w", padx=12)
+        prow = ctk.CTkFrame(parent, fg_color="transparent")
+        prow.pack(fill="x", padx=12, pady=(0, 6))
+        self._btn_sec(prow, "📁 Folder filtrów PoE 2", self.app._choose_poe2_filters_dir, width=185).pack(side="left", padx=(0, 8))
+        self._btn_sec(prow, "📜 Wskaż Client.txt", self._choose_client_txt_and_refresh, width=165).pack(side="left", padx=(0, 8))
+        self._btn_sec(prow, "📍 Obszar Quest OCR", self.app._select_quest_area, width=175).pack(side="left")
+
+        self.lbl_client_status = ctk.CTkLabel(
+            parent, text="", font=("Consolas", 9), text_color=THEME["TEXT_MUTED"], anchor="w",
+        )
+        self.lbl_client_status.pack(fill="x", padx=12, pady=(0, 10))
+        self._refresh_client_status_label()
+
+        ctk.CTkLabel(
+            parent, text="Tracker Map (Czas & EXP w prawym górnym rogu)",
+            font=("Segoe UI", 12, "bold"), text_color=THEME["ACCENT_GOLD"],
+        ).pack(anchor="w", padx=12, pady=(4, 6))
+
+        self.var_map_tracker = ctk.BooleanVar(value=bool(self.app.cfg.get("map_tracker_enabled", True)))
+        ctk.CTkSwitch(
+            parent, text="Pokazuj podsumowanie po każdej mapce (czas z Client.txt)",
+            variable=self.var_map_tracker, command=self._save_map_tracker_opts,
+            progress_color=THEME["BTN_PRIMARY"], button_color=THEME["TEXT_MAIN"],
+            text_color=THEME["TEXT_MAIN"], font=("Segoe UI", 11),
+        ).pack(anchor="w", padx=12, pady=(0, 6))
+
+        self.var_map_xp = ctk.BooleanVar(value=bool(self.app.cfg.get("map_xp_enabled", True)))
+        ctk.CTkSwitch(
+            parent, text="Pobieraj zdobyty EXP postaci przez sesję PoE Trade",
+            variable=self.var_map_xp, command=self._save_map_tracker_opts,
+            progress_color=THEME["BTN_PRIMARY"], button_color=THEME["TEXT_MAIN"],
+            text_color=THEME["TEXT_MAIN"], font=("Segoe UI", 11),
+        ).pack(anchor="w", padx=12, pady=(0, 8))
+
+        char_row = ctk.CTkFrame(parent, fg_color="transparent")
+        char_row.pack(fill="x", padx=12, pady=(0, 8))
+        ctk.CTkLabel(char_row, text="Postać:", font=("Segoe UI", 11), text_color=THEME["TEXT_MUTED"]).pack(side="left", padx=(0, 6))
+        cur_char = str(self.app.cfg.get("map_character_name", "")).strip()
+        self.var_map_char = ctk.StringVar(value=cur_char)
+        self.opt_map_char = ctk.CTkOptionMenu(
+            char_row,
+            variable=self.var_map_char,
+            values=[cur_char] if cur_char else ["(auto po XP)"],
+            command=lambda _v: self._save_map_tracker_opts(),
+            width=190, height=28,
+            fg_color=THEME["BG_INNER"], button_color=THEME["BTN_SECONDARY"],
+            button_hover_color=THEME["BG_HOVER"], text_color=THEME["TEXT_MAIN"],
+        )
+        self.opt_map_char.pack(side="left", padx=(0, 8))
+        self.btn_fetch_chars = self._btn_sec(char_row, "↻ Pobierz postacie", self._fetch_characters_async, width=140)
+        self.btn_fetch_chars.pack(side="left", padx=(0, 8))
+        self._btn_sec(char_row, "👁 Test toast", self._test_map_toast, width=95).pack(side="left")
+
+        self.lbl_map_char_status = ctk.CTkLabel(
+            parent, text="", font=("Segoe UI", 10), text_color=THEME["TEXT_MUTED"],
+        )
+        self.lbl_map_char_status.pack(anchor="w", padx=12)
+
+    def _refresh_client_status_label(self) -> None:
+        if not hasattr(self, "lbl_client_status"):
+            return
+        watcher = getattr(self.app, "log_watcher", None)
+        if watcher and watcher.is_active():
+            self.lbl_client_status.configure(text=f"✓ Client.txt: {watcher.path}", text_color=THEME["TIER_A"])
+        else:
+            self.lbl_client_status.configure(
+                text="⚠ Nie wykryto Client.txt — uruchom PoE 2 lub wskaż plik ręcznie powyżej.",
+                text_color=THEME["TIER_S"],
+            )
+
+    def _choose_client_txt_and_refresh(self) -> None:
+        self.app._choose_client_txt()
+        self._refresh_client_status_label()
+
+    def _save_map_tracker_opts(self) -> None:
+        self.app.cfg["map_tracker_enabled"] = bool(self.var_map_tracker.get())
+        self.app.cfg["map_xp_enabled"] = bool(self.var_map_xp.get())
+        sel_char = str(self.var_map_char.get()).strip()
+        self.app.cfg["map_character_name"] = "" if sel_char == "(auto po XP)" else sel_char
+        self.app._save_config()
+
+    def _test_map_toast(self) -> None:
+        from map_tracker import MapRunResult
+        self.app._show_map_toast(MapRunResult(
+            area="Steaming Springs", duration_sec=218.0, xp_gained=1_420_000, xp_per_hour=23_449_541,
+        ))
+
+    def _fetch_characters_async(self) -> None:
+        self.btn_fetch_chars.configure(state="disabled", text="Pobieram...")
+        self.lbl_map_char_status.configure(text="Łączenie z PoE Trade...", text_color=THEME["TIER_S"])
+
+        def _work():
+            chars, err = self.app.trade_client.get_characters(timeout=6.0)
+            names = [str(ch.get("name", "")).strip() for ch in chars if isinstance(ch, dict) and str(ch.get("name", "")).strip()]
+
+            def _apply():
+                if not self.winfo_exists():
+                    return
+                self.btn_fetch_chars.configure(state="normal", text="↻ Pobierz postacie")
+                if names:
+                    opts = ["(auto po XP)"] + names
+                    self.opt_map_char.configure(values=opts)
+                    if self.var_map_char.get().strip() not in opts:
+                        self.var_map_char.set(names[0])
+                        self._save_map_tracker_opts()
+                    self.lbl_map_char_status.configure(text=f"✓ Znaleziono {len(names)} postaci.", text_color=THEME["TIER_A"])
+                else:
+                    self.lbl_map_char_status.configure(
+                        text=f"✕ Brak postaci ({err or 'zaloguj się w PoE Trade'})", text_color=THEME["BTN_DANGER"],
+                    )
+
+            self.after(0, _apply)
+
+        threading.Thread(target=_work, daemon=True).start()
 
 
 class ChangelogWindow(ctk.CTkToplevel):
@@ -279,6 +390,8 @@ class ItemPriceWindow(ctk.CTkToplevel):
         super().__init__(app.root)
         self.app = app
         self.item = item
+        self._search_after_id = None
+        self._search_seq = 0
         self.title(f"Wycena — {item.name or item.base_type}")
         self.geometry("500x520")
         self.resizable(False, False)
@@ -289,7 +402,8 @@ class ItemPriceWindow(ctk.CTkToplevel):
         except Exception:
             pass
         enable_dark_titlebar(self)
-        self.bind("<Escape>", lambda _e: self.destroy())
+        self.protocol("WM_DELETE_WINDOW", self._close)
+        self.bind("<Escape>", lambda _e: self._close())
         self.after(50, self.focus_force)
 
         rarity_colors = {
@@ -324,7 +438,6 @@ class ItemPriceWindow(ctk.CTkToplevel):
         mods_frame = ctk.CTkScrollableFrame(self, height=200, fg_color=THEME["BG_CARD"], corner_radius=10, border_width=1, border_color=THEME["BORDER_SUBTLE"])
         mods_frame.pack(fill="both", expand=True, padx=14, pady=(0, 8))
 
-        self._search_after_id = None
         self._mod_controls: list[tuple[object, tk.BooleanVar, tk.StringVar]] = []
         if not item.mods:
             ctk.CTkLabel(mods_frame, text="Brak modyfikatorów (perków) na tym przedmiocie.", font=("Segoe UI", 11), text_color=THEME["TEXT_MUTED"]).pack(pady=16)
@@ -375,11 +488,20 @@ class ItemPriceWindow(ctk.CTkToplevel):
         ctk.CTkButton(
             btns, text="Zamknij", width=80, height=34, corner_radius=8,
             fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
-            font=("Segoe UI", 11), command=self.destroy,
+            font=("Segoe UI", 11), command=self._close,
         ).pack(side="right")
 
         if not ninja_info:
-            self.after(120, self._run_trade_search)
+            self._search_after_id = self.after(120, self._run_trade_search)
+
+    def _close(self) -> None:
+        if self._search_after_id is not None:
+            try:
+                self.after_cancel(self._search_after_id)
+            except Exception:
+                pass
+            self._search_after_id = None
+        self.destroy()
 
     def _adjust_thresholds(self, factor: float) -> None:
         for mod, _v_chk, v_min in self._mod_controls:
@@ -403,7 +525,7 @@ class ItemPriceWindow(ctk.CTkToplevel):
         self._run_trade_search()
 
     def _schedule_auto_search(self) -> None:
-        if self._search_after_id:
+        if self._search_after_id is not None:
             try:
                 self.after_cancel(self._search_after_id)
             except Exception:
@@ -411,6 +533,9 @@ class ItemPriceWindow(ctk.CTkToplevel):
         self._search_after_id = self.after(280, self._run_trade_search)
 
     def _run_trade_search(self) -> None:
+        self._search_after_id = None
+        self._search_seq += 1
+        req_seq = self._search_seq
         selected: list[tuple[object, float | None]] = []
         for mod, v_chk, v_min in self._mod_controls:
             if not v_chk.get():
@@ -424,10 +549,14 @@ class ItemPriceWindow(ctk.CTkToplevel):
                     mv = None
             selected.append((mod, mv))
         self.lbl_result.configure(text="⏳ Szukanie podobnych ofert na PoE 2 Trade...", text_color=THEME["TIER_S"])
-        self.app._price_item_on_trade_async(self.item, selected, self._on_trade_done)
+        self.app._price_item_on_trade_async(
+            self.item,
+            selected,
+            lambda summary, listings_txt, is_ok, s=req_seq: self._on_trade_done(summary, listings_txt, is_ok, s),
+        )
 
-    def _on_trade_done(self, summary: str, listings_txt: str, is_ok: bool) -> None:
-        if not self.winfo_exists():
+    def _on_trade_done(self, summary: str, listings_txt: str, is_ok: bool, seq: int) -> None:
+        if seq != self._search_seq or not self.winfo_exists():
             return
         self.lbl_result.configure(text=summary, text_color=THEME["TIER_A"] if is_ok else "#e67e22")
         self.lbl_listings.configure(text=listings_txt)
@@ -484,9 +613,15 @@ class StashScannerWindow(ctk.CTkToplevel):
         r3 = ctk.CTkFrame(top, fg_color="transparent")
         r3.pack(fill="x", padx=12, pady=(0, 10))
         self.var_use_trade = tk.BooleanVar(value=True)
+        self.var_only_t15 = tk.BooleanVar(value=True)
         ctk.CTkCheckBox(
-            r3, text="Wyceniaj też Uniki / Rare / Jewele / Tablety przez PoE Trade",
+            r3, text="Uniki / Rare / Jewele (PoE Trade)",
             variable=self.var_use_trade,
+            fg_color=THEME["BTN_PRIMARY"], border_color=THEME["BORDER_SUBTLE"], font=("Segoe UI", 10),
+        ).pack(side="left", padx=(0, 14))
+        ctk.CTkCheckBox(
+            r3, text="Waystony T15+",
+            variable=self.var_only_t15,
             fg_color=THEME["BTN_PRIMARY"], border_color=THEME["BORDER_SUBTLE"], font=("Segoe UI", 10),
         ).pack(side="left")
 
@@ -512,7 +647,7 @@ class StashScannerWindow(ctk.CTkToplevel):
         self.list_box.pack(fill="both", expand=True, padx=14, pady=(0, 12))
         if getattr(app, "last_stash_scan", None):
             s_sum, s_lines = app.last_stash_scan
-            self._on_done(s_sum, s_lines)
+            self._on_done(s_sum, s_lines, True)
 
     def _on_close(self) -> None:
         self.app._hide_stash_overlay()
@@ -520,17 +655,25 @@ class StashScannerWindow(ctk.CTkToplevel):
 
     def _start(self) -> None:
         if getattr(self.app, "scanning_stash", False):
+            if hasattr(self.app, "_cancel_stash_scan"):
+                self.app._cancel_stash_scan()
             return
         try:
             cnt = max(1, min(30, int(self.var_tabs.get().strip() or "1")))
         except ValueError:
             cnt = 1
-        self.btn_start.configure(state="disabled", text="⏳ Skanowanie... (Esc przerywa)")
+        self.btn_start.configure(
+            state="normal",
+            text="⏹ Przerwij skan (Esc)",
+            fg_color=THEME["BTN_DANGER"],
+            hover_color=THEME["BTN_DANGER_HOVER"],
+        )
         self.app._start_stash_scan(
             tabs_count=cnt,
             skip_gems=bool(self.var_skip_gems.get()),
             skip_currency=bool(self.var_skip_cur.get()),
             use_trade=bool(self.var_use_trade.get()),
+            min_waystone_tier=15 if bool(self.var_only_t15.get()) else 1,
             on_progress=self._on_progress,
             on_done=self._on_done,
         )
@@ -539,11 +682,24 @@ class StashScannerWindow(ctk.CTkToplevel):
         if self.winfo_exists():
             self.lbl_status.configure(text=msg, text_color=THEME["TIER_S"])
 
-    def _on_done(self, total_str: str, lines: list[str]) -> None:
+    def _on_done(self, total_str: str, lines: list[str], is_final: bool = True) -> None:
         if not self.winfo_exists():
             return
-        self.btn_start.configure(state="normal", text="▶ Skanuj otwarty Stash (F7 / przerwij: Esc)")
-        self.lbl_status.configure(text=total_str, text_color=THEME["TIER_A"])
+        if is_final:
+            self.btn_start.configure(
+                state="normal",
+                text="▶ Skanuj otwarty Stash (F7 / przerwij: Esc)",
+                fg_color=THEME["BTN_PRIMARY"],
+                hover_color=THEME["BTN_PRIMARY_HOVER"],
+            )
+        else:
+            self.btn_start.configure(
+                state="normal",
+                text="⏹ Przerwij skan (Esc)",
+                fg_color=THEME["BTN_DANGER"],
+                hover_color=THEME["BTN_DANGER_HOVER"],
+            )
+        self.lbl_status.configure(text=total_str, text_color=THEME["TIER_A"] if is_final else THEME["TIER_S"])
         self.list_box.configure(state="normal")
         self.list_box.delete("1.0", "end")
         self.list_box.insert("end", "\n".join(lines) if lines else "Nie znaleziono wycenionych pozycji.")

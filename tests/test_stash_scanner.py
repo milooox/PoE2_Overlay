@@ -13,8 +13,13 @@ from stash_scanner import (
     default_stash_bbox,
     detect_occupied_points,
     extract_waystone_tier,
+    format_stash_report,
     parse_stash_clipboard,
+    price_stash_item_on_trade,
+    run_inventory_dump_worker,
+    run_stash_scan_worker,
     slot_row_col,
+    stash_trade_cache_key,
 )
 
 
@@ -105,6 +110,163 @@ Waystone Tier: 15"""
         res15 = parse_stash_clipboard(ws_t15, min_waystone_tier=15)
         self.assertEqual(res15, ("Ravaged Waystone (Tier 15)", 1, "Waystones"))
         self.assertEqual(slot_row_col(150, 250, (0, 0, 1200, 1200), grid_n=12), (3, 2))
+
+    def test_stash_trade_pricing_and_report_formatting(self) -> None:
+        import threading
+        from item_price_checker import StatDatabase, parse_poe2_clipboard
+        from market_prices import MarketDatabase
+        from trade_bridge import TradeBridgeClient
+        from unittest.mock import patch
+
+        mkt = MarketDatabase()
+        mkt.chaos_per_div = 25.0
+        mkt.ex_per_div = 200.0
+        stat_db = StatDatabase()
+        stat_db.load_from_trade_json({
+            "result": [{"id": "explicit", "entries": [{"id": "explicit.life", "text": "+# to maximum Life"}]}]
+        })
+        client = TradeBridgeClient(port=18765)
+
+        rare_raw = "Item Class: Rings\nRarity: Rare\nDoomFinger\nRuby Ring\n--------\n+90 to maximum Life"
+        ckey, rsn = stash_trade_cache_key(parse_poe2_clipboard(rare_raw))
+        self.assertEqual(rsn, "")
+        self.assertTrue(ckey.startswith("r:Rings:"))
+
+        with patch.object(client, "search_raw", return_value={"total": 2, "prices": [{"amount": 1.5, "currency": "divine"}]}):
+            dval, pstr, status = price_stash_item_on_trade(
+                rare_raw, client, stat_db, mkt, threading.Event(), trade_alive=True, sleep_on_ok=0.0
+            )
+        self.assertEqual((dval, pstr, status), (1.5, "1.50 div", "ok"))
+
+        # Kolejne wywołanie trafia w cache bez zapytań sieciowych
+        dval2, _pstr2, status2 = price_stash_item_on_trade(
+            rare_raw, client, stat_db, mkt, threading.Event(), trade_alive=True, sleep_on_ok=0.0
+        )
+        self.assertEqual((dval2, status2), (1.5, "cache"))
+
+        summary, lines = format_stash_report(
+            {"Ruby Ring [Trade]": {"qty": 1, "div": 1.5}},
+            ["Scroll of Wisdom"],
+            {"normal_baza": 1},
+            mkt,
+            valuable_locs=[(1.5, "[Zakł. 1, R2/K3] Ruby Ring — 1.50 div")],
+        )
+        self.assertIn("1.50 div", summary)
+        self.assertTrue(any("R2/K3" in ln for ln in lines))
+
+    def test_inventory_dump_worker_reports_warning_when_poe2_not_focused(self) -> None:
+        import threading
+        from unittest.mock import patch
+
+        statuses = []
+        cleaned = []
+        closing = threading.Event()
+        with patch("stash_scanner.wait_for_keys_released"), \
+             patch("stash_scanner.is_poe2_foreground", return_value=False), \
+             patch("stash_scanner.focus_poe2_window", return_value=False), \
+             patch.object(closing, "wait", return_value=False):
+            run_inventory_dump_worker(
+                (0, 0, 100, 100),
+                set(),
+                closing,
+                lambda msg, kind: statuses.append((msg, kind)),
+                lambda: cleaned.append(True),
+                trigger_vks=[0x75],
+            )
+        self.assertEqual(cleaned, [True])
+        self.assertTrue(any(kind == "warn" and "PoE 2" in msg for msg, kind in statuses))
+
+    def test_stash_scan_worker_respects_cancel_event(self) -> None:
+        import threading
+        from unittest.mock import Mock, patch
+
+        closing = threading.Event()
+        cancel = threading.Event()
+        cancel.set()
+        reports = []
+        cleaned = []
+        with patch("stash_scanner.wait_for_keys_released"):
+            run_stash_scan_worker(
+                bbox=(0, 0, 400, 400),
+                tabs_count=1,
+                skip_gems=True,
+                skip_currency=True,
+                use_trade=True,
+                min_waystone_tier=15,
+                market=Mock(),
+                trade_client=Mock(),
+                stat_db=Mock(),
+                closing_event=closing,
+                cancel_event=cancel,
+                read_clipboard_fn=lambda: "",
+                on_progress=lambda _m: None,
+                on_report=lambda s, ln, fin: reports.append((s, ln, fin)),
+                on_retry_queue_updated=lambda _q: None,
+                on_cleanup=lambda: cleaned.append(True),
+            )
+        self.assertEqual(cleaned, [True])
+        self.assertTrue(any(fin for _s, _ln, fin in reports))
+
+    def test_stash_scan_worker_stops_phase2_after_3_consecutive_timeouts(self) -> None:
+        import threading
+        from unittest.mock import Mock, patch
+        from market_prices import MarketDatabase
+
+        closing = threading.Event()
+        reports = []
+        cleaned = []
+        calls = []
+        rare_tpl = "Item Class: Rings\nRarity: Rare\nItem {i}\nRuby Ring\n--------\n+80 to maximum Life"
+        raw_items = [rare_tpl.format(i=i) for i in range(4)]
+        idx = {"n": 0}
+
+        def fake_copy(*_a, **_kw):
+            i = idx["n"]
+            idx["n"] += 1
+            return raw_items[i] if i < len(raw_items) else ""
+
+        def fake_price(*_a, **_kw):
+            calls.append(1)
+            return None, None, "timeout"
+
+        fake_u32 = Mock()
+        fake_u32.GetAsyncKeyState.return_value = 0
+        fake_trade = Mock()
+        fake_trade.is_alive.return_value = True
+        fake_trade.get_cached.return_value = None
+        fake_grab = Image.new("RGB", (400, 400), (10, 10, 10))
+        pts = [(100 + i * 50, 100) for i in range(4)]
+
+        with patch("stash_scanner.ctypes", Mock(windll=Mock(user32=fake_u32))), \
+             patch("stash_scanner.wait_for_keys_released"), \
+             patch("stash_scanner.is_poe2_foreground", return_value=True), \
+             patch("stash_scanner.is_poe2_elevated_uipi_block", return_value=False), \
+             patch("stash_scanner.ImageGrab.grab", return_value=fake_grab), \
+             patch("stash_scanner.classify_stash_tab", return_value="grid"), \
+             patch("stash_scanner.detect_occupied_points", return_value=pts), \
+             patch("stash_scanner._copy_slot_clipboard_win32", side_effect=fake_copy), \
+             patch("stash_scanner.price_stash_item_on_trade", side_effect=fake_price), \
+             patch.object(closing, "wait", return_value=False):
+            run_stash_scan_worker(
+                bbox=(0, 0, 400, 400),
+                tabs_count=1,
+                skip_gems=True,
+                skip_currency=True,
+                use_trade=True,
+                min_waystone_tier=15,
+                market=MarketDatabase(),
+                trade_client=fake_trade,
+                stat_db=Mock(),
+                closing_event=closing,
+                read_clipboard_fn=lambda: "",
+                on_progress=lambda _m: None,
+                on_report=lambda s, ln, fin: reports.append((s, ln, fin)),
+                on_retry_queue_updated=lambda _q: None,
+                on_cleanup=lambda: cleaned.append(True),
+            )
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(cleaned, [True])
+        self.assertTrue(any("nie odpowiada" in s for s, _ln, fin in reports if fin))
 
 
 if __name__ == "__main__":
