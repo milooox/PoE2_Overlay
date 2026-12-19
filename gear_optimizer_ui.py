@@ -152,7 +152,7 @@ class GearOptimizerWindow(ctk.CTkToplevel):
 
         opt_r = ctk.CTkFrame(left, fg_color="transparent")
         opt_r.pack(fill="x", padx=12, pady=(0, 4))
-        self.var_skip_fixers = tk.BooleanVar(value=True)
+        self.var_skip_fixers = tk.BooleanVar(value=False)
         ctk.CTkCheckBox(
             opt_r, text="Odrzuć price-fixery", variable=self.var_skip_fixers,
             fg_color=THEME["BTN_PRIMARY"], border_color=THEME["BORDER_SUBTLE"], font=("Segoe UI", 9),
