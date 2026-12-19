@@ -39,6 +39,11 @@ class GearOptimizerWindow(ctk.CTkToplevel):
         self.selected_perks: list[tuple[str, str, tk.StringVar, tk.StringVar]] = []  # (sid, label, min_var, slot_var)
         self._filtered_stats: list[tuple[str, str]] = []
         self._pob_data: dict | None = None
+        self._last_slot_offers: dict[str, list] = {}
+        self._last_constraints: dict[str, float] = {}
+        self._last_budget: float = 20.0
+        self._pinned_items: dict[str, object] = {}
+        self._rejected_ids: set[str] = set()
         self.running_opt = False
 
         self._build_ui()
@@ -99,6 +104,14 @@ class GearOptimizerWindow(ctk.CTkToplevel):
             variable=self.var_include_replaced,
             fg_color=THEME["BTN_PRIMARY"], border_color=THEME["BORDER_SUBTLE"], font=("Segoe UI", 9),
             command=self._recalc_pob_constraints,
+        ).pack(anchor="w", padx=12, pady=(0, 2))
+
+        self.var_rune_fill = tk.BooleanVar(value=True)
+        ctk.CTkCheckBox(
+            left, text="Uwzględnij puste sockety (+18% Ele Res / runa)",
+            variable=self.var_rune_fill,
+            fg_color=THEME["BTN_PRIMARY"], border_color=THEME["BORDER_SUBTLE"], font=("Segoe UI", 9),
+            command=self._resolve_local,
         ).pack(anchor="w", padx=12, pady=(0, 4))
 
         ctk.CTkLabel(left, text="Brakujące progi (suma ze wszystkich slotów):", font=("Segoe UI", 10, "bold"), text_color=THEME["ACCENT_GOLD"]).pack(anchor="w", padx=12, pady=(2, 2))
@@ -321,8 +334,14 @@ class GearOptimizerWindow(ctk.CTkToplevel):
                     if idx + 1 < len(chosen_slots):
                         self.app._closing_event.wait(1.3)
 
+                self._last_slot_offers = slot_offers
+                self._last_constraints = constraints
+                self._last_budget = budget
+                self._pinned_items.clear()
+                self._rejected_ids.clear()
                 solutions = solve_gear_combination(
-                    slot_offers, constraints, max_budget_div=budget, mode=self.var_mode.get(), top_k=3
+                    slot_offers, constraints, max_budget_div=budget, mode=self.var_mode.get(), top_k=3,
+                    allow_rune_fill=bool(self.var_rune_fill.get()),
                 )
                 self.after(0, lambda sol=solutions: self._render_solutions(sol))
             except Exception as e:
@@ -333,9 +352,61 @@ class GearOptimizerWindow(ctk.CTkToplevel):
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _resolve_local(self) -> None:
+        if not self._last_slot_offers:
+            return
+        solutions = solve_gear_combination(
+            self._last_slot_offers,
+            self._last_constraints,
+            max_budget_div=self._last_budget,
+            mode=self.var_mode.get(),
+            top_k=3,
+            allow_rune_fill=bool(self.var_rune_fill.get()),
+            pinned_items=self._pinned_items,
+            rejected_ids=self._rejected_ids,
+        )
+        self._render_solutions(solutions)
+
+    def _toggle_pin_item(self, skey: str, item) -> None:
+        cur = self._pinned_items.get(skey)
+        if cur is not None and getattr(cur, "item_id", "") == item.item_id:
+            self._pinned_items.pop(skey, None)
+        else:
+            self._pinned_items[skey] = item
+            if item.item_id in self._rejected_ids:
+                self._rejected_ids.discard(item.item_id)
+        self._resolve_local()
+
+    def _reject_item(self, skey: str, item) -> None:
+        if item.item_id:
+            self._rejected_ids.add(item.item_id)
+        cur = self._pinned_items.get(skey)
+        if cur is not None and getattr(cur, "item_id", "") == item.item_id:
+            self._pinned_items.pop(skey, None)
+        self._resolve_local()
+
+    def _reset_pins_rejects(self) -> None:
+        self._pinned_items.clear()
+        self._rejected_ids.clear()
+        self._resolve_local()
+
     def _render_solutions(self, solutions) -> None:
         for w in self.results_box.winfo_children():
             w.destroy()
+        if self._pinned_items or self._rejected_ids:
+            bar = ctk.CTkFrame(self.results_box, fg_color="transparent")
+            bar.pack(fill="x", padx=6, pady=(4, 2))
+            ctk.CTkLabel(
+                bar,
+                text=f"Przypięte: {len(self._pinned_items)} • Odrzucone: {len(self._rejected_ids)}",
+                font=("Segoe UI", 9, "bold"), text_color=THEME["ACCENT_GOLD"],
+            ).pack(side="left")
+            ctk.CTkButton(
+                bar, text="↺ Reset", width=64, height=22, font=("Segoe UI", 9),
+                fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
+                command=self._reset_pins_rejects,
+            ).pack(side="right")
+
         if not solutions:
             self.lbl_status.configure(text="Brak kombinacji spełniających progi w tym budżecie.", text_color=THEME["TIER_S"])
             return
@@ -343,7 +414,8 @@ class GearOptimizerWindow(ctk.CTkToplevel):
         for idx, sol in enumerate(solutions, 1):
             card = ctk.CTkFrame(self.results_box, fg_color=THEME["BG_CARD"], corner_radius=8, border_width=1, border_color=THEME["BORDER_SUBTLE"])
             card.pack(fill="x", padx=6, pady=6)
-            hdr = f"Zestaw #{idx} — Razem: {self.app.market.format_price(sol.total_div)}"
+            sock_txt = f" • +{sol.free_sockets} wolnych socketów" if sol.free_sockets > 0 else ""
+            hdr = f"Zestaw #{idx} — Razem: {self.app.market.format_price(sol.total_div)}{sock_txt}"
             ctk.CTkLabel(card, text=hdr, font=("Segoe UI", 11, "bold"), text_color=THEME["ACCENT_GOLD"]).pack(anchor="w", padx=10, pady=(6, 2))
             t = sol.totals
             stat_line = (
@@ -355,16 +427,51 @@ class GearOptimizerWindow(ctk.CTkToplevel):
                 slbl = SLOT_DEFS.get(skey, (skey, ""))[0]
                 row = ctk.CTkFrame(card, fg_color="transparent")
                 row.pack(fill="x", padx=10, pady=2)
+                is_pinned = skey in self._pinned_items and getattr(self._pinned_items[skey], "item_id", "") == item.item_id
                 ctk.CTkLabel(
-                    row, text=f"{slbl}: {item.title} ({item.price_text})",
-                    font=("Segoe UI", 9), text_color=THEME["TEXT_MAIN"], anchor="w",
+                    row, text=f"{'📌 ' if is_pinned else ''}{slbl}: {item.title} ({item.price_text})",
+                    font=("Segoe UI", 9, "bold" if is_pinned else "normal"),
+                    text_color=THEME["ACCENT_GOLD"] if is_pinned else THEME["TEXT_MAIN"], anchor="w",
                 ).pack(side="left", fill="x", expand=True)
+
+                mods_box = ctk.CTkFrame(card, fg_color=THEME["BG_INNER"], corner_radius=6)
+                mods_visible = {"open": False}
+
+                def _toggle_mods(mb=mods_box, mv=mods_visible, it=item, rw=row):
+                    if mv["open"]:
+                        mb.pack_forget()
+                        mv["open"] = False
+                    else:
+                        for cw in mb.winfo_children():
+                            cw.destroy()
+                        txt = "\n".join(it.mods) if it.mods else "Brak opisów modów."
+                        ctk.CTkLabel(mb, text=txt, font=("Segoe UI", 8), text_color=THEME["TEXT_MUTED"], justify="left", anchor="w", wraplength=410).pack(fill="x", padx=8, pady=4)
+                        mb.pack(fill="x", padx=14, pady=(0, 4), after=rw)
+                        mv["open"] = True
+
                 if item.hideout_token or item.trade_url:
                     ctk.CTkButton(
-                        row, text="🏠 Hideout", width=78, height=22, font=("Segoe UI", 9, "bold"),
+                        row, text="🏠", width=28, height=22, font=("Segoe UI", 10),
                         fg_color=THEME["BTN_PRIMARY"], hover_color=THEME["BTN_PRIMARY_HOVER"],
                         command=lambda it=item: self._travel_to_item(it),
-                    ).pack(side="right")
+                    ).pack(side="right", padx=(2, 0))
+                ctk.CTkButton(
+                    row, text="ℹ", width=24, height=22, font=("Segoe UI", 9, "bold"),
+                    fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
+                    command=_toggle_mods,
+                ).pack(side="right", padx=2)
+                ctk.CTkButton(
+                    row, text="✕", width=24, height=22, font=("Segoe UI", 9, "bold"),
+                    fg_color=THEME["BTN_DANGER"], hover_color=THEME["BTN_DANGER_HOVER"],
+                    command=lambda s=skey, it=item: self._reject_item(s, it),
+                ).pack(side="right", padx=2)
+                ctk.CTkButton(
+                    row, text="📌", width=26, height=22, font=("Segoe UI", 9),
+                    fg_color=THEME["TIER_S"] if is_pinned else THEME["BTN_SECONDARY"],
+                    text_color=THEME["BG_ROOT"] if is_pinned else THEME["TEXT_MAIN"],
+                    hover_color=THEME["BTN_SECONDARY_HOVER"],
+                    command=lambda s=skey, it=item: self._toggle_pin_item(s, it),
+                ).pack(side="right", padx=2)
 
     def _travel_to_item(self, item) -> None:
         if item.hideout_token:

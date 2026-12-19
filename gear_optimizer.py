@@ -42,6 +42,7 @@ class OfferItem:
     trade_url: str = ""
     mods: list[str] = field(default_factory=list)
     stats: dict[str, float] = field(default_factory=dict)
+    free_sockets: int = 0
 
 
 @dataclass
@@ -50,6 +51,7 @@ class SolverResult:
     total_div: float
     totals: dict[str, float]
     dps_score: float = 0.0
+    free_sockets: int = 0
 
 
 def search_stat_options(stat_db, query: str, limit: int = 35) -> list[tuple[str, str]]:
@@ -142,6 +144,9 @@ def parse_trade_offer(raw_entry: dict, slot_key: str, market_db) -> OfferItem | 
     title = f"{name} ({base})" if name and base else (name or base or "Przedmiot")
     qid = str(raw_entry.get("query_id") or "").strip()
     turl = f"https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast/{qid}" if qid else ""
+    total_sockets = int(raw_entry.get("sockets") or 0)
+    used_runes = len(raw_entry.get("runeMods") or [])
+    free_socks = max(0, total_sockets - used_runes)
     return OfferItem(
         slot=slot_key,
         item_id=str(raw_entry.get("id") or ""),
@@ -153,6 +158,7 @@ def parse_trade_offer(raw_entry: dict, slot_key: str, market_db) -> OfferItem | 
         trade_url=turl,
         mods=mods,
         stats=_extract_mod_stats(mods),
+        free_sockets=free_socks,
     )
 
 
@@ -193,29 +199,48 @@ def solve_gear_combination(
     max_budget_div: float,
     mode: str = "cheapest",
     top_k: int = 3,
+    allow_rune_fill: bool = True,
+    rune_res_value: float = 18.0,
+    pinned_items: dict[str, OfferItem] | None = None,
+    rejected_ids: set[str] | None = None,
 ) -> list[SolverResult]:
     """
     Znajduje najlepsze kombinacje przedmiotów między slotami mieszczące się w budżecie
-    i spełniające wszystkie wymagane progi (resy, life, spirit, atrybuty).
+    i spełniające wszystkie wymagane progi (resy, life, spirit, atrybuty, puste sockety pod runy).
     """
-    slots = [s for s, items in slot_offers.items() if items]
+    pinned = pinned_items or {}
+    rejected = rejected_ids or set()
+    filtered_offers: dict[str, list[OfferItem]] = {}
+    for s, items in slot_offers.items():
+        if s in pinned:
+            filtered_offers[s] = [pinned[s]]
+        else:
+            avail = [it for it in items if not (it.item_id and it.item_id in rejected)]
+            if avail:
+                filtered_offers[s] = avail
+
+    slots = [s for s, items in filtered_offers.items() if items]
     if not slots:
         return []
 
     req_keys = [(k, float(v)) for k, v in constraints.items() if float(v or 0) > 0]
+    ele_keys = ("fire_res", "cold_res", "light_res")
+    ele_reqs = {k: float(constraints.get(k, 0.0) or 0.0) for k in ele_keys}
 
     # Sortuj oferty w każdym slocie od najtańszej (dla szybkiego przycinania)
     ordered: list[tuple[str, list[OfferItem]]] = [
-        (s, sorted(slot_offers[s], key=lambda it: it.price_div)) for s in slots
+        (s, sorted(filtered_offers[s], key=lambda it: it.price_div)) for s in slots
     ]
     n = len(ordered)
 
-    # Sufiksowe maksima statystyk i minima cen do przycinania branch-and-bound
+    # Sufiksowe maksima statystyk, socketów i minima cen do przycinania branch-and-bound
     min_rem_cost = [0.0] * (n + 1)
     max_rem_stats: list[dict[str, float]] = [{k: 0.0 for k, _ in req_keys} for _ in range(n + 1)]
+    max_rem_socks = [0] * (n + 1)
     for i in range(n - 1, -1, -1):
         items = ordered[i][1]
         min_rem_cost[i] = min_rem_cost[i + 1] + items[0].price_div
+        max_rem_socks[i] = max_rem_socks[i + 1] + max(it.free_sockets for it in items)
         for k, _ in req_keys:
             best_k = max(it.stats.get(k, 0.0) for it in items)
             max_rem_stats[i][k] = max_rem_stats[i + 1][k] + best_k
@@ -225,13 +250,31 @@ def solve_gear_combination(
     used_ids: set[str] = set()
     cur_stats: dict[str, float] = {k: 0.0 for k, _ in req_keys}
 
-    def dfs(idx: int, cur_cost: float) -> None:
+    def dfs(idx: int, cur_cost: float, cur_socks: int) -> None:
         if cur_cost + min_rem_cost[idx] > max_budget_div + 1e-9:
             return
+        max_rune_bonus = ((cur_socks + max_rem_socks[idx]) * rune_res_value) if allow_rune_fill else 0.0
         for k, req_v in req_keys:
-            if cur_stats[k] + max_rem_stats[idx][k] + 1e-9 < req_v:
+            bonus = max_rune_bonus if k in ele_keys else 0.0
+            if cur_stats[k] + max_rem_stats[idx][k] + bonus + 1e-9 < req_v:
+                return
+        if allow_rune_fill and any(ele_reqs.values()):
+            min_ele_deficit = sum(
+                max(0.0, ele_reqs[ek] - (cur_stats.get(ek, 0.0) + max_rem_stats[idx].get(ek, 0.0)))
+                for ek in ele_keys
+                if ele_reqs[ek] > 0
+            )
+            if min_ele_deficit > max_rune_bonus + 1e-9:
                 return
         if idx == n:
+            if allow_rune_fill and any(ele_reqs.values()):
+                final_deficit = sum(
+                    max(0.0, ele_reqs[ek] - cur_stats.get(ek, 0.0))
+                    for ek in ele_keys
+                    if ele_reqs[ek] > 0
+                )
+                if final_deficit > cur_socks * rune_res_value + 1e-9:
+                    return
             all_totals = {k: 0.0 for k, _ in CONSTRAINT_KEYS}
             dps_tot = 0.0
             for it in chosen.values():
@@ -240,7 +283,15 @@ def solve_gear_combination(
                         dps_tot += v
                     else:
                         all_totals[k] = all_totals.get(k, 0.0) + v
-            solutions.append(SolverResult(items=dict(chosen), total_div=cur_cost, totals=all_totals, dps_score=dps_tot))
+            solutions.append(
+                SolverResult(
+                    items=dict(chosen),
+                    total_div=cur_cost,
+                    totals=all_totals,
+                    dps_score=dps_tot,
+                    free_sockets=cur_socks,
+                )
+            )
             return
 
         slot_name, candidates = ordered[idx]
@@ -252,7 +303,7 @@ def solve_gear_combination(
                 used_ids.add(it.item_id)
             for k, _ in req_keys:
                 cur_stats[k] += it.stats.get(k, 0.0)
-            dfs(idx + 1, cur_cost + it.price_div)
+            dfs(idx + 1, cur_cost + it.price_div, cur_socks + it.free_sockets)
             for k, _ in req_keys:
                 cur_stats[k] -= it.stats.get(k, 0.0)
             if it.item_id:
@@ -261,7 +312,7 @@ def solve_gear_combination(
             if len(solutions) >= 250:
                 return
 
-    dfs(0, 0.0)
+    dfs(0, 0.0, 0)
     if mode == "max_stats":
         solutions.sort(key=lambda r: (r.dps_score + sum(r.totals.values()), -r.total_div), reverse=True)
     else:

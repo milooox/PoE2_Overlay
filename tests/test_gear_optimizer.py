@@ -122,6 +122,23 @@ class TestGearOptimizer(unittest.TestCase):
         self.assertEqual(sols[0].items["gloves"].item_id, "g1")
         self.assertGreater(sols[0].dps_score, 80.0)
 
+    def test_pin_reject_and_rune_socket_fill(self) -> None:
+        b_sock = OfferItem("boots", "b_sock", "Socketed Boots", 0.5, "0.50 div", "", stats={"cold_res": 0.0}, free_sockets=1)
+        b_res = OfferItem("boots", "b_res", "Cold Boots", 3.0, "3.00 div", "", stats={"cold_res": 20.0}, free_sockets=0)
+        # Bez run nie przejdzie b_sock; z pustym socketem (+18%) przejdzie taniej
+        sol_no_rune = solve_gear_combination({"boots": [b_sock, b_res]}, {"cold_res": 15.0}, 5.0, allow_rune_fill=False)
+        self.assertEqual(sol_no_rune[0].items["boots"].item_id, "b_res")
+
+        sol_rune = solve_gear_combination({"boots": [b_sock, b_res]}, {"cold_res": 15.0}, 5.0, allow_rune_fill=True)
+        self.assertEqual(sol_rune[0].items["boots"].item_id, "b_sock")
+        self.assertEqual(sol_rune[0].free_sockets, 1)
+
+        # Odrzucenie b_sock wymusza b_res; przypięcie b_res też wybiera b_res
+        sol_rej = solve_gear_combination({"boots": [b_sock, b_res]}, {"cold_res": 15.0}, 5.0, rejected_ids={"b_sock"})
+        self.assertEqual(sol_rej[0].items["boots"].item_id, "b_res")
+        sol_pin = solve_gear_combination({"boots": [b_sock, b_res]}, {"cold_res": 15.0}, 5.0, pinned_items={"boots": b_res})
+        self.assertEqual(sol_pin[0].items["boots"].item_id, "b_res")
+
 
 if __name__ == "__main__":
     unittest.main()

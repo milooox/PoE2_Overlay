@@ -300,7 +300,8 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
                         explicitMods: r.item.explicitMods || [],
                         implicitMods: r.item.implicitMods || [],
                         enchantMods: r.item.enchantMods || [],
-                        runeMods: r.item.runeMods || []
+                        runeMods: r.item.runeMods || [],
+                        sockets: (r.item.sockets || []).length
                     }};
                 }}).filter(Boolean);
                 return {{ total: sData.total || 0, items: items, query_id: sData.id || '' }};
