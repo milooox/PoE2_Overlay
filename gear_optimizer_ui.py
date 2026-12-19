@@ -13,7 +13,8 @@ from gear_optimizer import (
     CONSTRAINT_KEYS,
     SLOT_DEFS,
     build_slot_search_payload,
-    parse_pob_xml_gaps,
+    compute_effective_constraints,
+    parse_pob_xml_full,
     parse_trade_offer,
     search_stat_options,
     solve_gear_combination,
@@ -35,8 +36,9 @@ class GearOptimizerWindow(ctk.CTkToplevel):
         self.transient(app.root)
         self.after(50, self.focus_force)
 
-        self.selected_perks: list[tuple[str, str, tk.StringVar]] = []  # (sid, label, min_var)
+        self.selected_perks: list[tuple[str, str, tk.StringVar, tk.StringVar]] = []  # (sid, label, min_var, slot_var)
         self._filtered_stats: list[tuple[str, str]] = []
+        self._pob_data: dict | None = None
         self.running_opt = False
 
         self._build_ui()
@@ -88,7 +90,16 @@ class GearOptimizerWindow(ctk.CTkToplevel):
             ctk.CTkCheckBox(
                 sgrid, text=slbl, variable=v, width=96,
                 fg_color=THEME["BTN_PRIMARY"], border_color=THEME["BORDER_SUBTLE"], font=("Segoe UI", 10),
+                command=self._recalc_pob_constraints,
             ).grid(row=idx // 4, column=idx % 4, sticky="w", padx=2, pady=2)
+
+        self.var_include_replaced = tk.BooleanVar(value=True)
+        ctk.CTkCheckBox(
+            left, text="Uwzględnij staty zdejmowanych itemów (z PoB)",
+            variable=self.var_include_replaced,
+            fg_color=THEME["BTN_PRIMARY"], border_color=THEME["BORDER_SUBTLE"], font=("Segoe UI", 9),
+            command=self._recalc_pob_constraints,
+        ).pack(anchor="w", padx=12, pady=(0, 4))
 
         ctk.CTkLabel(left, text="Brakujące progi (suma ze wszystkich slotów):", font=("Segoe UI", 10, "bold"), text_color=THEME["ACCENT_GOLD"]).pack(anchor="w", padx=12, pady=(2, 2))
         cgrid = ctk.CTkFrame(left, fg_color="transparent")
@@ -185,39 +196,57 @@ class GearOptimizerWindow(ctk.CTkToplevel):
         if idx < 0 or idx >= len(self._filtered_stats):
             return
         sid, disp = self._filtered_stats[idx]
-        if any(s == sid for s, _d, _v in self.selected_perks):
+        if any(s == sid for s, _d, _v, _sv in self.selected_perks):
             return
         mv = tk.StringVar(value="1")
-        self.selected_perks.append((sid, disp, mv))
+        sv = tk.StringVar(value="Wszystkie")
+        self.selected_perks.append((sid, disp, mv, sv))
         self._render_selected_perks()
 
     def _render_selected_perks(self) -> None:
         for w in self.perks_frame.winfo_children():
             w.destroy()
-        for sid, disp, mv in self.selected_perks:
+        slot_opts = ["Wszystkie"] + [lbl for _k, (lbl, _c) in SLOT_DEFS.items()]
+        for sid, disp, mv, sv in self.selected_perks:
             row = ctk.CTkFrame(self.perks_frame, fg_color="transparent")
             row.pack(fill="x", pady=2)
-            ctk.CTkLabel(row, text=disp[:42], font=("Segoe UI", 9), text_color=THEME["TEXT_MAIN"], anchor="w").pack(side="left", fill="x", expand=True)
-            ctk.CTkEntry(row, textvariable=mv, width=40, height=22, justify="center", font=("Segoe UI", 9)).pack(side="left", padx=4)
+            ctk.CTkLabel(row, text=disp[:30], font=("Segoe UI", 9), text_color=THEME["TEXT_MAIN"], anchor="w").pack(side="left", fill="x", expand=True)
+            ctk.CTkOptionMenu(
+                row, values=slot_opts, variable=sv, width=92, height=22, font=("Segoe UI", 8),
+                fg_color=THEME["BG_CARD"], button_color=THEME["BTN_SECONDARY"],
+            ).pack(side="left", padx=2)
+            ctk.CTkEntry(row, textvariable=mv, width=36, height=22, justify="center", font=("Segoe UI", 9)).pack(side="left", padx=2)
             ctk.CTkButton(
-                row, text="✕", width=24, height=22, fg_color=THEME["BTN_DANGER"], hover_color=THEME["BTN_DANGER_HOVER"],
+                row, text="✕", width=22, height=22, fg_color=THEME["BTN_DANGER"], hover_color=THEME["BTN_DANGER_HOVER"],
                 command=lambda s=sid: self._remove_perk(s),
             ).pack(side="right")
 
     def _remove_perk(self, sid: str) -> None:
-        self.selected_perks = [(s, d, v) for s, d, v in self.selected_perks if s != sid]
+        self.selected_perks = [(s, d, v, sv) for s, d, v, sv in self.selected_perks if s != sid]
         self._render_selected_perks()
+
+    def _recalc_pob_constraints(self) -> None:
+        if not self._pob_data:
+            return
+        replaced = [k for k, v in self.slot_vars.items() if v.get()]
+        eff = compute_effective_constraints(
+            self._pob_data["gaps"],
+            self._pob_data["equipped"],
+            replaced,
+            include_replaced=bool(self.var_include_replaced.get()),
+        )
+        for k, val in eff.items():
+            if k in self.constraint_vars:
+                self.constraint_vars[k].set(str(int(round(val))))
 
     def _import_pob(self) -> None:
         path = filedialog.askopenfilename(title="Wybierz plik PoB 2 (.xml)", filetypes=[("PoB XML", "*.xml"), ("All", "*.*")])
         if not path:
             return
         try:
-            gaps = parse_pob_xml_gaps(path)
-            for k, val in gaps.items():
-                if k in self.constraint_vars and val > 0:
-                    self.constraint_vars[k].set(str(int(round(val))))
-            self.lbl_status.configure(text="✓ Wczytano braki odporności z pliku PoB (.xml).", text_color=THEME["TIER_A"])
+            self._pob_data = parse_pob_xml_full(path)
+            self._recalc_pob_constraints()
+            self.lbl_status.configure(text="✓ Wczytano braki i założone itemy z PoB (.xml).", text_color=THEME["TIER_A"])
         except Exception as e:
             self.lbl_status.configure(text=f"Błąd PoB XML: {e}", text_color=THEME["BTN_DANGER"])
 
@@ -240,13 +269,21 @@ class GearOptimizerWindow(ctk.CTkToplevel):
                     constraints[k] = val
             except ValueError:
                 pass
-        stat_filters: list[tuple[str, float | None]] = []
-        for sid, _d, mv in self.selected_perks:
+        lbl_to_key = {lbl: k for k, (lbl, _c) in SLOT_DEFS.items()}
+        per_slot_filters: dict[str, list[tuple[str, float | None]]] = {k: [] for k in chosen_slots}
+        for sid, _d, mv, sv in self.selected_perks:
             try:
                 mval = float(mv.get().replace(",", ".").strip()) if mv.get().strip() else None
             except ValueError:
                 mval = None
-            stat_filters.append((sid, mval))
+            target_lbl = sv.get()
+            if target_lbl == "Wszystkie":
+                for sk in chosen_slots:
+                    per_slot_filters[sk].append((sid, mval))
+            else:
+                sk = lbl_to_key.get(target_lbl)
+                if sk in per_slot_filters:
+                    per_slot_filters[sk].append((sid, mval))
 
         self.running_opt = True
         self.btn_solve.configure(state="disabled", text="⏳ Pobieram oferty z PoE Trade...")
@@ -260,9 +297,9 @@ class GearOptimizerWindow(ctk.CTkToplevel):
                 for idx, skey in enumerate(chosen_slots):
                     slbl = SLOT_DEFS[skey][0]
                     self.after(0, lambda i=idx + 1, tot=len(chosen_slots), sl=slbl: self.lbl_status.configure(
-                        text=f"📡 [{i}/{tot}] Pobieram oferty dla: {sl}...", text_color=THEME["TIER_S"]
+                        text=f"📡 [{i}/{tot}] Pobieram do 20 ofert dla: {sl}...", text_color=THEME["TIER_S"]
                     ))
-                    payload = build_slot_search_payload(skey, budget, stat_filters if idx == 0 else None)
+                    payload = build_slot_search_payload(skey, budget, per_slot_filters.get(skey))
                     req = urllib.request.Request(
                         f"http://127.0.0.1:{self.app.trade_port}/search_items",
                         data=json.dumps(payload).encode("utf-8"),
@@ -311,7 +348,7 @@ class GearOptimizerWindow(ctk.CTkToplevel):
             t = sol.totals
             stat_line = (
                 f"+{int(t.get('life',0))} Life | Fire +{int(t.get('fire_res',0))}% | Cold +{int(t.get('cold_res',0))}% | "
-                f"Light +{int(t.get('light_res',0))}% | Chaos +{int(t.get('chaos_res',0))}% | Spirit +{int(t.get('spirit',0))}"
+                f"Light +{int(t.get('light_res',0))}% | Chaos +{int(t.get('chaos_res',0))}% | Spirit +{int(t.get('spirit',0))} | DPS: {int(sol.dps_score)}"
             )
             ctk.CTkLabel(card, text=stat_line, font=("Segoe UI", 9), text_color=THEME["TIER_A"]).pack(anchor="w", padx=10, pady=(0, 4))
             for skey, item in sol.items.items():

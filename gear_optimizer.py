@@ -49,6 +49,7 @@ class SolverResult:
     items: dict[str, OfferItem]
     total_div: float
     totals: dict[str, float]
+    dps_score: float = 0.0
 
 
 def search_stat_options(stat_db, query: str, limit: int = 35) -> list[tuple[str, str]]:
@@ -76,6 +77,7 @@ def search_stat_options(stat_db, query: str, limit: int = 35) -> list[tuple[str,
 
 def _extract_mod_stats(mods: list[str]) -> dict[str, float]:
     st: dict[str, float] = {k: 0.0 for k, _lbl in CONSTRAINT_KEYS}
+    st["dps_score"] = 0.0
     for line in mods:
         t = line.strip()
         # All Elemental Resistances
@@ -106,6 +108,19 @@ def _extract_mod_stats(mods: list[str]) -> dict[str, float]:
             st["str"] += v
             st["dex"] += v
             st["int"] += v
+        # DPS & użytkowe bonusy (do trybu Max Staty)
+        mlvl = re.search(r"\+(\d+)\s+to Level of all .+ Skills", t, re.I)
+        if mlvl:
+            st["dps_score"] += float(mlvl.group(1)) * 40.0
+        mflat = re.search(r"Adds\s+(\d+)\s+to\s+(\d+)\s+(?:Physical|Fire|Cold|Lightning)\s+Damage", t, re.I)
+        if mflat:
+            st["dps_score"] += (float(mflat.group(1)) + float(mflat.group(2))) * 0.5
+        mspd = re.search(r"(\d+(?:\.\d+)?)%\s+increased\s+(?:Attack|Cast|Movement)\s+Speed", t, re.I)
+        if mspd:
+            st["dps_score"] += float(mspd.group(1)) * 2.0
+        mcrit = re.search(r"(\d+(?:\.\d+)?)%\s+increased\s+(?:Critical|Rarity)", t, re.I)
+        if mcrit:
+            st["dps_score"] += float(mcrit.group(1)) * 0.5
     return st
 
 
@@ -218,10 +233,14 @@ def solve_gear_combination(
                 return
         if idx == n:
             all_totals = {k: 0.0 for k, _ in CONSTRAINT_KEYS}
+            dps_tot = 0.0
             for it in chosen.values():
                 for k, v in it.stats.items():
-                    all_totals[k] = all_totals.get(k, 0.0) + v
-            solutions.append(SolverResult(items=dict(chosen), total_div=cur_cost, totals=all_totals))
+                    if k == "dps_score":
+                        dps_tot += v
+                    else:
+                        all_totals[k] = all_totals.get(k, 0.0) + v
+            solutions.append(SolverResult(items=dict(chosen), total_div=cur_cost, totals=all_totals, dps_score=dps_tot))
             return
 
         slot_name, candidates = ordered[idx]
@@ -244,14 +263,26 @@ def solve_gear_combination(
 
     dfs(0, 0.0)
     if mode == "max_stats":
-        solutions.sort(key=lambda r: (sum(r.totals.values()), -r.total_div), reverse=True)
+        solutions.sort(key=lambda r: (r.dps_score + sum(r.totals.values()), -r.total_div), reverse=True)
     else:
-        solutions.sort(key=lambda r: (r.total_div, -sum(r.totals.values())))
+        solutions.sort(key=lambda r: (r.total_div, -(r.dps_score + sum(r.totals.values()))))
     return solutions[:top_k]
 
 
-def parse_pob_xml_gaps(xml_path: str) -> dict[str, float]:
-    """Odczytuje statystyki postaci z pliku PoB 2 (.xml) i zwraca braki do capa 75% resów."""
+_POB_SLOT_MAP = {
+    "Ring 1": "ring_1",
+    "Ring 2": "ring_2",
+    "Amulet": "amulet",
+    "Belt": "belt",
+    "Boots": "boots",
+    "Gloves": "gloves",
+    "Helmet": "helmet",
+    "Body Armour": "body",
+}
+
+
+def parse_pob_xml_full(xml_path: str) -> dict:
+    """Odczytuje braki do capa 75% oraz statystyki obecnie założonych przedmiotów z PoB 2 (.xml)."""
     tree = ET.parse(xml_path)
     root = tree.getroot()
     stats: dict[str, float] = {}
@@ -263,7 +294,7 @@ def parse_pob_xml_gaps(xml_path: str) -> dict[str, float]:
                 stats[k] = float(v)
             except ValueError:
                 pass
-    return {
+    gaps = {
         "fire_res": max(0.0, 75.0 - stats.get("FireResist", 75.0)),
         "cold_res": max(0.0, 75.0 - stats.get("ColdResist", 75.0)),
         "light_res": max(0.0, 75.0 - stats.get("LightningResist", 75.0)),
@@ -274,3 +305,40 @@ def parse_pob_xml_gaps(xml_path: str) -> dict[str, float]:
         "dex": 0.0,
         "int": 0.0,
     }
+
+    items_by_id: dict[str, list[str]] = {}
+    for it_el in root.findall(".//Items/Item"):
+        iid = it_el.attrib.get("id")
+        if iid:
+            lines = [ln.strip() for ln in (it_el.text or "").splitlines() if ln.strip()]
+            items_by_id[iid] = lines
+
+    equipped: dict[str, dict[str, float]] = {}
+    for sl_el in root.findall(".//Items//Slot"):
+        sname = sl_el.attrib.get("name", "")
+        iid = sl_el.attrib.get("itemId", "")
+        if sname in _POB_SLOT_MAP and iid in items_by_id:
+            equipped[_POB_SLOT_MAP[sname]] = _extract_mod_stats(items_by_id[iid])
+
+    return {"gaps": gaps, "equipped": equipped}
+
+
+def compute_effective_constraints(
+    base_gaps: dict[str, float],
+    equipped_by_slot: dict[str, dict[str, float]],
+    replaced_slots: list[str],
+    include_replaced: bool = True,
+) -> dict[str, float]:
+    """Dolicza statystyki zdejmowanych przedmiotów do braków bazowych."""
+    out = {k: float(base_gaps.get(k, 0.0)) for k, _ in CONSTRAINT_KEYS}
+    if include_replaced:
+        for skey in replaced_slots:
+            eq = equipped_by_slot.get(skey) or {}
+            for k, _ in CONSTRAINT_KEYS:
+                out[k] += float(eq.get(k, 0.0))
+    return out
+
+
+def parse_pob_xml_gaps(xml_path: str) -> dict[str, float]:
+    """Zwraca braki odporności do capa 75% z pliku PoB 2 (.xml)."""
+    return parse_pob_xml_full(xml_path)["gaps"]

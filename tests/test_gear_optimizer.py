@@ -9,6 +9,8 @@ if ROOT not in sys.path:
 
 from gear_optimizer import (
     OfferItem,
+    compute_effective_constraints,
+    parse_pob_xml_full,
     parse_pob_xml_gaps,
     parse_trade_offer,
     search_stat_options,
@@ -84,6 +86,41 @@ class TestGearOptimizer(unittest.TestCase):
             self.assertEqual(gaps["chaos_res"], 54.0)
         finally:
             os.remove(path)
+
+    def test_pob_full_equipped_compensation_and_dps_score(self) -> None:
+        xml = """<PathOfBuilding>
+            <Build><PlayerStat stat="FireResist" value="75"/><PlayerStat stat="ColdResist" value="65"/></Build>
+            <Items>
+                <Item id="1">+37% to Fire Resistance\n+80 to maximum Life</Item>
+                <Slot name="Helmet" itemId="1"/>
+            </Items>
+        </PathOfBuilding>"""
+        with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False, encoding="utf-8") as tf:
+            tf.write(xml)
+            path = tf.name
+        try:
+            full = parse_pob_xml_full(path)
+            eff = compute_effective_constraints(full["gaps"], full["equipped"], ["helmet"], include_replaced=True)
+            self.assertEqual(eff["fire_res"], 37.0)
+            self.assertEqual(eff["cold_res"], 10.0)
+            self.assertEqual(eff["life"], 80.0)
+        finally:
+            os.remove(path)
+
+        mkt = _DummyMarket()
+        hi_dps = parse_trade_offer({
+            "id": "g1", "name": "DPS Gloves", "baseType": "Bracers",
+            "price": {"amount": 2, "currency": "divine"},
+            "explicitMods": ["+2 to Level of all Melee Skills", "Adds 10 to 20 Physical Damage to Attacks"],
+        }, "gloves", mkt)
+        lo_dps = parse_trade_offer({
+            "id": "g2", "name": "Tank Gloves", "baseType": "Bracers",
+            "price": {"amount": 1, "currency": "divine"},
+            "explicitMods": ["+50 to maximum Life"],
+        }, "gloves", mkt)
+        sols = solve_gear_combination({"gloves": [lo_dps, hi_dps]}, {}, max_budget_div=5.0, mode="max_stats")
+        self.assertEqual(sols[0].items["gloves"].item_id, "g1")
+        self.assertGreater(sols[0].dps_score, 80.0)
 
 
 if __name__ == "__main__":

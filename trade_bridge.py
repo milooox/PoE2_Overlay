@@ -252,12 +252,12 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
         except Exception as e:
             return {"error": str(e)}
 
-    def js_search_items(payload_str: str, limit: int = 10) -> dict:
+    def js_search_items(payload_str: str, limit: int = 20) -> dict:
         win = win_ref["win"]
         cdp_port = win_ref["cdp_port"]
         if win is None and cdp_port is None:
             return {"error": "Brak okna WebView2"}
-        lim = max(1, min(10, int(limit)))
+        lim = max(1, min(20, int(limit)))
         js = f"""
         (function() {{
             try {{
@@ -273,14 +273,20 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
                 if (!ids.length) {{
                     return {{ total: sData.total || 0, items: [], query_id: sData.id || '' }};
                 }}
-                var fxhr = new XMLHttpRequest();
-                fxhr.open('GET', '/api/trade2/fetch/' + ids.join(',') + '?query=' + encodeURIComponent(sData.id), false);
-                fxhr.send(null);
-                if (fxhr.status < 200 || fxhr.status >= 300) {{
-                    return {{ error: 'Fetch HTTP ' + fxhr.status, detail: (fxhr.responseText || '').slice(0, 200) }};
+                var rawRes = [];
+                for (var b = 0; b < ids.length; b += 10) {{
+                    var chunk = ids.slice(b, b + 10);
+                    var fxhr = new XMLHttpRequest();
+                    fxhr.open('GET', '/api/trade2/fetch/' + chunk.join(',') + '?query=' + encodeURIComponent(sData.id), false);
+                    fxhr.send(null);
+                    if (fxhr.status < 200 || fxhr.status >= 300) {{
+                        if (rawRes.length > 0) break;
+                        return {{ error: 'Fetch HTTP ' + fxhr.status, detail: (fxhr.responseText || '').slice(0, 200) }};
+                    }}
+                    var fData = JSON.parse(fxhr.responseText);
+                    if (fData && fData.result) rawRes = rawRes.concat(fData.result);
                 }}
-                var fData = JSON.parse(fxhr.responseText);
-                var items = (fData.result || []).map(function(r) {{
+                var items = rawRes.map(function(r) {{
                     if (!r || !r.item || !r.listing || !r.listing.price) return null;
                     return {{
                         id: r.id || '',
