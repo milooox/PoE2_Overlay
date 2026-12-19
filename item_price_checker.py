@@ -191,11 +191,13 @@ class StatDatabase:
         # (section_or_any, normalized_template) -> stat_id
         self._by_sec: dict[tuple[str, str], str] = {}
         self._any: dict[str, str] = {}
+        self.entries: list[tuple[str, str, str, str]] = []
         self.loaded = False
 
     def load_from_trade_json(self, data: dict) -> int:
         by_sec: dict[tuple[str, str], str] = {}
         any_map: dict[str, str] = {}
+        raw_entries: list[tuple[str, str, str, str]] = []
         for group in data.get("result", []):
             grp_id = str(group.get("id", "")).lower()
             for entry in group.get("entries", []):
@@ -204,6 +206,7 @@ class StatDatabase:
                 if not sid or not txt:
                     continue
                 tmpl, _ = normalize_mod_template(txt)
+                raw_entries.append((tmpl, sid, txt, grp_id))
                 # Również wersja bez '+' przed '#'
                 tmpl_no_plus = tmpl.replace("+#", "#")
                 for t in (tmpl, tmpl_no_plus):
@@ -211,6 +214,7 @@ class StatDatabase:
                     any_map.setdefault(t, sid)
         self._by_sec = by_sec
         self._any = any_map
+        self.entries = raw_entries
         self.loaded = bool(any_map)
         return len(any_map)
 

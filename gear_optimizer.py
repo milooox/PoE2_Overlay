@@ -160,11 +160,22 @@ def search_stat_options(stat_db, query: str, limit: int = 35) -> list[tuple[str,
     return out
 
 
-def _extract_mod_stats(mods: list[str]) -> dict[str, float]:
+def _clean_poe2_mod_text(raw_mod) -> str:
+    """Normalizuje mod z PoE 2 Trade API (obsługuje zarówno string, jak i dict z polem description i tagami [Key|Label])."""
+    if isinstance(raw_mod, dict):
+        txt = str(raw_mod.get("description") or raw_mod.get("text") or "")
+    else:
+        txt = str(raw_mod or "")
+    txt = re.sub(r"\[[^|\]]+\|([^\]]+)\]", r"\1", txt)
+    txt = re.sub(r"\[([^\]]+)\]", r"\1", txt)
+    return txt.strip()
+
+
+def _extract_mod_stats(mods: list) -> dict[str, float]:
     st: dict[str, float] = {k: 0.0 for k, _lbl in CONSTRAINT_KEYS}
     st["dps_score"] = 0.0
-    for line in mods:
-        t = line.strip()
+    for raw_line in mods:
+        t = _clean_poe2_mod_text(raw_line)
         # All Elemental Resistances
         m = re.search(r"([+-]?\d+(?:\.\d+)?)%\s+to all Elemental Resistances", t, re.I)
         if m:
@@ -221,7 +232,10 @@ def parse_trade_offer(raw_entry: dict, slot_key: str, market_db) -> OfferItem | 
     pstr = market_db.format_price(dval)
     mods: list[str] = []
     for k in ("implicitMods", "explicitMods", "enchantMods", "runeMods"):
-        mods.extend(str(m) for m in (raw_entry.get(k) or []))
+        for m in (raw_entry.get(k) or []):
+            cm = _clean_poe2_mod_text(m)
+            if cm:
+                mods.append(cm)
     name = str(raw_entry.get("name") or "").strip()
     base = str(raw_entry.get("baseType") or raw_entry.get("typeLine") or "").strip()
     title = f"{name} ({base})" if name and base else (name or base or "Przedmiot")

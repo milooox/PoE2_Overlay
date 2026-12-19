@@ -172,6 +172,27 @@ class TestGearOptimizer(unittest.TestCase):
         self.assertEqual(st["life"], 90.0)
         self.assertEqual(st["chaos_res"], 25.0)
 
+    def test_poe2_trade_dict_mods_with_brackets_are_parsed_cleanly(self) -> None:
+        mkt = _DummyMarket()
+        raw_poe2 = {
+            "id": "am1",
+            "name": "Chimeric Torc",
+            "baseType": "Jade Amulet",
+            "price": {"amount": 8, "currency": "divine"},
+            "explicitMods": [
+                {"description": "+139 to maximum Life", "domain": "explicit"},
+                {"description": "+2 to Level of all [Melee|Melee] Skills", "domain": "explicit"},
+                {"description": "+16% to all [ElementalDamage|Elemental] [Resistances]", "domain": "explicit"},
+            ],
+        }
+        oi = parse_trade_offer(raw_poe2, "amulet", mkt)
+        self.assertIsNotNone(oi)
+        self.assertEqual(oi.stats["life"], 139.0)
+        self.assertEqual(oi.stats["fire_res"], 16.0)
+        self.assertEqual(oi.stats["cold_res"], 16.0)
+        self.assertEqual(oi.stats["dps_score"], 80.0)
+        self.assertIn("+16% to all Elemental Resistances", oi.mods)
+
 
 if __name__ == "__main__":
     unittest.main()
