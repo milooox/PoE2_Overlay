@@ -1,12 +1,13 @@
 """Okno Multi-Slot Gear Optimizer (Constraint Solver) z wyszukiwarką perków na żywo."""
 from __future__ import annotations
 
+import ctypes
 import json
 import threading
 import tkinter as tk
 import urllib.request
 import webbrowser
-from tkinter import filedialog
+from tkinter import filedialog, simpledialog
 import customtkinter as ctk
 
 from gear_optimizer import (
@@ -14,6 +15,9 @@ from gear_optimizer import (
     SLOT_DEFS,
     build_slot_search_payload,
     compute_effective_constraints,
+    equipped_slot_points,
+    mark_price_fixers,
+    parse_clipboard_equipped_item,
     parse_pob_xml_full,
     parse_trade_offer,
     search_stat_options,
@@ -29,7 +33,7 @@ class GearOptimizerWindow(ctk.CTkToplevel):
         super().__init__(app.root)
         self.app = app
         self.title("Multi-Slot Gear Optimizer — PoE2 Helper")
-        self.geometry("940x640")
+        self.geometry("960x690")
         self.resizable(False, False)
         self.configure(fg_color=THEME["BG_ROOT"])
         enable_dark_titlebar(self)
@@ -63,23 +67,55 @@ class GearOptimizerWindow(ctk.CTkToplevel):
         )
         right.pack(side="right", fill="both", expand=True, padx=(0, 14), pady=14)
 
-        # --- Lewy panel: Budżet, PoB, Sloty, Progi, Live Perk Picker ---
+        # --- Lewy panel: Presety, Budżet, Skan EQ/PoB, Sloty, Progi, Wymagania, Live Perk Picker ---
+        pr_row = ctk.CTkFrame(left, fg_color="transparent")
+        pr_row.pack(fill="x", padx=12, pady=(8, 4))
+        ctk.CTkLabel(pr_row, text="Preset:", font=("Segoe UI", 10, "bold"), text_color=THEME["TEXT_MUTED"]).pack(side="left")
+        self.var_preset = tk.StringVar(value="— Wybierz —")
+        self.opt_preset = ctk.CTkOptionMenu(
+            pr_row, values=self._preset_names(), variable=self.var_preset, width=145, height=24,
+            font=("Segoe UI", 9), fg_color=THEME["BG_INNER"], button_color=THEME["BTN_SECONDARY"],
+            command=self._load_preset,
+        )
+        self.opt_preset.pack(side="left", padx=(6, 6))
+        ctk.CTkButton(
+            pr_row, text="💾 Zapisz", width=66, height=24, corner_radius=6, font=("Segoe UI", 9, "bold"),
+            fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"], command=self._save_preset,
+        ).pack(side="left", padx=2)
+        ctk.CTkButton(
+            pr_row, text="🗑", width=26, height=24, corner_radius=6, font=("Segoe UI", 9),
+            fg_color=THEME["BTN_DANGER"], hover_color=THEME["BTN_DANGER_HOVER"], command=self._delete_preset,
+        ).pack(side="left", padx=2)
+
         top_r = ctk.CTkFrame(left, fg_color="transparent")
-        top_r.pack(fill="x", padx=12, pady=(10, 6))
-        ctk.CTkLabel(top_r, text="Budżet (Div):", font=("Segoe UI", 11, "bold"), text_color=THEME["TEXT_MAIN"]).pack(side="left")
+        top_r.pack(fill="x", padx=12, pady=(2, 4))
+        ctk.CTkLabel(top_r, text="Budżet (Div):", font=("Segoe UI", 10, "bold"), text_color=THEME["TEXT_MAIN"]).pack(side="left")
         self.var_budget = tk.StringVar(value="20")
         ctk.CTkEntry(
-            top_r, textvariable=self.var_budget, width=54, height=26, justify="center",
+            top_r, textvariable=self.var_budget, width=48, height=24, justify="center",
             fg_color=THEME["BG_INNER"], border_color=THEME["BORDER_SUBTLE"], text_color=THEME["ACCENT_GOLD"],
-        ).pack(side="left", padx=(6, 10))
+        ).pack(side="left", padx=(6, 8))
         self.var_mode = tk.StringVar(value="cheapest")
         ctk.CTkSegmentedButton(
             top_r, values=["Najtańsze", "Max Staty"],
             command=lambda v: self.var_mode.set("cheapest" if v == "Najtańsze" else "max_stats"),
-            height=26, font=("Segoe UI", 10, "bold"),
+            height=24, font=("Segoe UI", 9, "bold"),
+        ).pack(side="left")
+
+        eq_r = ctk.CTkFrame(left, fg_color="transparent")
+        eq_r.pack(fill="x", padx=12, pady=(0, 4))
+        ctk.CTkButton(
+            eq_r, text="🔍 Skanuj EQ (w grze)", width=148, height=26, corner_radius=7,
+            fg_color=THEME["BTN_PRIMARY"], hover_color=THEME["BTN_PRIMARY_HOVER"],
+            font=("Segoe UI", 10, "bold"), command=self._scan_equipped_gear,
         ).pack(side="left")
         ctk.CTkButton(
-            top_r, text="📂 PoB .xml", width=82, height=26, corner_radius=7,
+            eq_r, text="📋 Wklej item", width=98, height=26, corner_radius=7,
+            fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
+            font=("Segoe UI", 10, "bold"), command=self._paste_equipped_item,
+        ).pack(side="left", padx=6)
+        ctk.CTkButton(
+            eq_r, text="📂 PoB .xml", width=86, height=26, corner_radius=7,
             fg_color=THEME["BTN_SECONDARY"], hover_color=THEME["BTN_SECONDARY_HOVER"],
             font=("Segoe UI", 10, "bold"), command=self._import_pob,
         ).pack(side="right")
@@ -112,7 +148,35 @@ class GearOptimizerWindow(ctk.CTkToplevel):
             variable=self.var_rune_fill,
             fg_color=THEME["BTN_PRIMARY"], border_color=THEME["BORDER_SUBTLE"], font=("Segoe UI", 9),
             command=self._resolve_local,
-        ).pack(anchor="w", padx=12, pady=(0, 4))
+        ).pack(anchor="w", padx=12, pady=(0, 2))
+
+        opt_r = ctk.CTkFrame(left, fg_color="transparent")
+        opt_r.pack(fill="x", padx=12, pady=(0, 4))
+        self.var_skip_fixers = tk.BooleanVar(value=True)
+        ctk.CTkCheckBox(
+            opt_r, text="Odrzuć price-fixery", variable=self.var_skip_fixers,
+            fg_color=THEME["BTN_PRIMARY"], border_color=THEME["BORDER_SUBTLE"], font=("Segoe UI", 9),
+            command=self._resolve_local,
+        ).pack(side="left")
+        ctk.CTkLabel(opt_r, text="Min MS% Buty:", font=("Segoe UI", 9), text_color=THEME["TEXT_MUTED"]).pack(side="left", padx=(10, 4))
+        self.var_boots_ms = tk.StringVar(value="25")
+        ctk.CTkEntry(
+            opt_r, textvariable=self.var_boots_ms, width=38, height=22, justify="center",
+            fg_color=THEME["BG_INNER"], border_color=THEME["BORDER_SUBTLE"], font=("Segoe UI", 9),
+        ).pack(side="left")
+
+        req_r = ctk.CTkFrame(left, fg_color="transparent")
+        req_r.pack(fill="x", padx=12, pady=(0, 4))
+        ctk.CTkLabel(req_r, text="Twoje max req (0=ignoruj):", font=("Segoe UI", 9), text_color=THEME["TEXT_MUTED"]).pack(side="left")
+        self.player_req_vars: dict[str, tk.StringVar] = {}
+        for rk, rlbl in (("lvl", "Lvl"), ("str", "Str"), ("dex", "Dex"), ("int", "Int")):
+            rv = tk.StringVar(value="0")
+            self.player_req_vars[rk] = rv
+            ctk.CTkLabel(req_r, text=rlbl, font=("Segoe UI", 9), text_color=THEME["TEXT_MUTED"]).pack(side="left", padx=(6, 2))
+            ctk.CTkEntry(
+                req_r, textvariable=rv, width=34, height=20, justify="center",
+                fg_color=THEME["BG_INNER"], border_color=THEME["BORDER_SUBTLE"], font=("Segoe UI", 9),
+            ).pack(side="left")
 
         ctk.CTkLabel(left, text="Brakujące progi (suma ze wszystkich slotów):", font=("Segoe UI", 10, "bold"), text_color=THEME["ACCENT_GOLD"]).pack(anchor="w", padx=12, pady=(2, 2))
         cgrid = ctk.CTkFrame(left, fg_color="transparent")
@@ -252,14 +316,148 @@ class GearOptimizerWindow(ctk.CTkToplevel):
             if k in self.constraint_vars:
                 self.constraint_vars[k].set(str(int(round(val))))
 
+    def _preset_names(self) -> list[str]:
+        presets = self.app.cfg.get("gear_opt_presets") or {}
+        return ["— Wybierz —"] + sorted(presets.keys())
+
+    def _save_preset(self) -> None:
+        name = simpledialog.askstring("Zapisz preset", "Nazwa presetu:", parent=self)
+        if not name or not name.strip():
+            return
+        name = name.strip()
+        presets = self.app.cfg.setdefault("gear_opt_presets", {})
+        presets[name] = {
+            "budget": self.var_budget.get(),
+            "mode": self.var_mode.get(),
+            "slots": [k for k, v in self.slot_vars.items() if v.get()],
+            "constraints": {k: v.get() for k, v in self.constraint_vars.items()},
+            "player_req": {k: v.get() for k, v in self.player_req_vars.items()},
+            "boots_ms": self.var_boots_ms.get(),
+            "perks": [(sid, disp, mv.get(), sv.get()) for sid, disp, mv, sv in self.selected_perks],
+        }
+        self.app._save_config()
+        self.opt_preset.configure(values=self._preset_names())
+        self.var_preset.set(name)
+        self.lbl_status.configure(text=f"✓ Zapisano preset '{name}'.", text_color=THEME["TIER_A"])
+
+    def _load_preset(self, name: str) -> None:
+        presets = self.app.cfg.get("gear_opt_presets") or {}
+        p = presets.get(name)
+        if not isinstance(p, dict):
+            return
+        self.var_budget.set(str(p.get("budget", "20")))
+        self.var_mode.set(str(p.get("mode", "cheapest")))
+        s_on = set(p.get("slots") or [])
+        for k, v in self.slot_vars.items():
+            v.set(k in s_on)
+        for k, val in (p.get("constraints") or {}).items():
+            if k in self.constraint_vars:
+                self.constraint_vars[k].set(str(val))
+        for k, val in (p.get("player_req") or {}).items():
+            if k in self.player_req_vars:
+                self.player_req_vars[k].set(str(val))
+        self.var_boots_ms.set(str(p.get("boots_ms", "25")))
+        self.selected_perks = [
+            (sid, disp, tk.StringVar(value=str(mv)), tk.StringVar(value=str(sv)))
+            for sid, disp, mv, sv in (p.get("perks") or [])
+        ]
+        self._render_selected_perks()
+        self.lbl_status.configure(text=f"✓ Wczytano preset '{name}'.", text_color=THEME["TIER_A"])
+
+    def _delete_preset(self) -> None:
+        name = self.var_preset.get()
+        presets = self.app.cfg.get("gear_opt_presets") or {}
+        if name in presets:
+            presets.pop(name, None)
+            self.app._save_config()
+            self.opt_preset.configure(values=self._preset_names())
+            self.var_preset.set("— Wybierz —")
+
+    def _paste_equipped_item(self) -> None:
+        try:
+            raw = self.clipboard_get()
+        except Exception:
+            raw = ""
+        skey, st = parse_clipboard_equipped_item(raw)
+        if not skey:
+            self.lbl_status.configure(text="Schowek nie zawiera rozpoznanego elementu EQ.", text_color=THEME["TIER_S"])
+            return
+        if self._pob_data is None:
+            self._pob_data = {"gaps": {k: 0.0 for k, _ in CONSTRAINT_KEYS}, "equipped": {}}
+        self._pob_data["equipped"][skey] = st
+        self._recalc_pob_constraints()
+        slbl = SLOT_DEFS.get(skey, (skey, ""))[0]
+        self.lbl_status.configure(text=f"✓ Wklejono obecny {slbl} ze schowka i przeliczono braki.", text_color=THEME["TIER_A"])
+
+    def _scan_equipped_gear(self) -> None:
+        if self.running_opt:
+            return
+        self.lbl_status.configure(text="⏳ Minimalizuję i skanuję założone EQ w PoE 2 (Ctrl+C)...", text_color=THEME["TIER_S"])
+
+        def worker():
+            from mouse_helper import focus_poe2_window, is_poe2_foreground
+            u32 = ctypes.windll.user32
+            try:
+                self.after(0, self.iconify)
+                self.after(0, self.app.root.iconify)
+                if self.app._closing_event.wait(0.25):
+                    return
+                if not is_poe2_foreground():
+                    focus_poe2_window()
+                    if self.app._closing_event.wait(0.30):
+                        return
+                pts = equipped_slot_points(self.app.sw, self.app.sh)
+                scanned: dict[str, dict[str, float]] = {}
+                prev_raw = ""
+                for skey, (cx, cy) in pts.items():
+                    if self.app._closing_event.is_set() or (u32.GetAsyncKeyState(0x1B) & 0x8000):
+                        break
+                    u32.SetCursorPos(int(cx), int(cy))
+                    if self.app._closing_event.wait(0.05):
+                        break
+                    u32.keybd_event(0x11, 0, 0, 0)
+                    u32.keybd_event(0x43, 0, 0, 0)
+                    u32.keybd_event(0x43, 0, 2, 0)
+                    u32.keybd_event(0x11, 0, 2, 0)
+                    if self.app._closing_event.wait(0.06):
+                        break
+                    raw = self.app._read_clipboard_sync()
+                    if raw and raw != prev_raw:
+                        prev_raw = raw
+                        _det_slot, st = parse_clipboard_equipped_item(raw)
+                        if st:
+                            scanned[skey] = st
+                if self._pob_data is None:
+                    self._pob_data = {"gaps": {k: 0.0 for k, _ in CONSTRAINT_KEYS}, "equipped": {}}
+                self._pob_data["equipped"].update(scanned)
+
+                def _finish():
+                    try:
+                        self.app.root.deiconify()
+                        self.deiconify()
+                        self.focus_force()
+                    except Exception:
+                        pass
+                    self._recalc_pob_constraints()
+                    self.lbl_status.configure(text=f"✓ Zeskanowano {len(scanned)}/8 założonych slotów EQ!", text_color=THEME["TIER_A"])
+
+                self.after(0, _finish)
+            except Exception as e:
+                self.after(0, lambda err=str(e): self.lbl_status.configure(text=f"Błąd skanu EQ: {err}", text_color=THEME["BTN_DANGER"]))
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def _import_pob(self) -> None:
         path = filedialog.askopenfilename(title="Wybierz plik PoB 2 (.xml)", filetypes=[("PoB XML", "*.xml"), ("All", "*.*")])
         if not path:
             return
         try:
             self._pob_data = parse_pob_xml_full(path)
+            for rk, val in (self._pob_data.get("player") or {}).items():
+                if rk in self.player_req_vars and val > 0:
+                    self.player_req_vars[rk].set(str(int(round(val))))
             self._recalc_pob_constraints()
-            self.lbl_status.configure(text="✓ Wczytano braki i założone itemy z PoB (.xml).", text_color=THEME["TIER_A"])
+            self.lbl_status.configure(text="✓ Wczytano braki, itemy i atrybuty z PoB (.xml).", text_color=THEME["TIER_A"])
         except Exception as e:
             self.lbl_status.configure(text=f"Błąd PoB XML: {e}", text_color=THEME["BTN_DANGER"])
 
@@ -298,6 +496,26 @@ class GearOptimizerWindow(ctk.CTkToplevel):
                 if sk in per_slot_filters:
                     per_slot_filters[sk].append((sid, mval))
 
+        try:
+            min_ms = max(0, int(self.var_boots_ms.get().strip() or "0"))
+        except ValueError:
+            min_ms = 0
+        if min_ms > 0 and "boots" in per_slot_filters and getattr(self.app.stat_db, "loaded", False):
+            ms_opts = search_stat_options(self.app.stat_db, "increased movement speed", limit=5)
+            if ms_opts:
+                ms_sid = ms_opts[0][0]
+                if not any(s == ms_sid for s, _v in per_slot_filters["boots"]):
+                    per_slot_filters["boots"].append((ms_sid, float(min_ms)))
+
+        player_stats: dict[str, float] = {}
+        for rk, rv in self.player_req_vars.items():
+            try:
+                val = float(rv.get().strip() or "0")
+                if val > 0:
+                    player_stats[rk] = val
+            except ValueError:
+                pass
+
         self.running_opt = True
         self.btn_solve.configure(state="disabled", text="⏳ Pobieram oferty z PoE Trade...")
 
@@ -330,18 +548,21 @@ class GearOptimizerWindow(ctk.CTkToplevel):
                         oi = parse_trade_offer(raw_it, skey, self.app.market)
                         if oi:
                             parsed_list.append(oi)
-                    slot_offers[skey] = parsed_list
+                    slot_offers[skey] = mark_price_fixers(parsed_list)
                     if idx + 1 < len(chosen_slots):
                         self.app._closing_event.wait(1.3)
 
                 self._last_slot_offers = slot_offers
                 self._last_constraints = constraints
                 self._last_budget = budget
+                self._last_player_stats = player_stats
                 self._pinned_items.clear()
                 self._rejected_ids.clear()
                 solutions = solve_gear_combination(
                     slot_offers, constraints, max_budget_div=budget, mode=self.var_mode.get(), top_k=3,
                     allow_rune_fill=bool(self.var_rune_fill.get()),
+                    player_stats=player_stats,
+                    skip_price_fixers=bool(self.var_skip_fixers.get()),
                 )
                 self.after(0, lambda sol=solutions: self._render_solutions(sol))
             except Exception as e:
@@ -364,6 +585,8 @@ class GearOptimizerWindow(ctk.CTkToplevel):
             allow_rune_fill=bool(self.var_rune_fill.get()),
             pinned_items=self._pinned_items,
             rejected_ids=self._rejected_ids,
+            player_stats=getattr(self, "_last_player_stats", None),
+            skip_price_fixers=bool(self.var_skip_fixers.get()),
         )
         self._render_solutions(solutions)
 
@@ -428,8 +651,10 @@ class GearOptimizerWindow(ctk.CTkToplevel):
                 row = ctk.CTkFrame(card, fg_color="transparent")
                 row.pack(fill="x", padx=10, pady=2)
                 is_pinned = skey in self._pinned_items and getattr(self._pinned_items[skey], "item_id", "") == item.item_id
+                age_part = f" [{item.age_text}]" if getattr(item, "age_text", "") else ""
+                warn_part = "⚠ " if getattr(item, "price_fixer_warn", False) else ""
                 ctk.CTkLabel(
-                    row, text=f"{'📌 ' if is_pinned else ''}{slbl}: {item.title} ({item.price_text})",
+                    row, text=f"{'📌 ' if is_pinned else ''}{warn_part}{slbl}: {item.title} ({item.price_text}{age_part})",
                     font=("Segoe UI", 9, "bold" if is_pinned else "normal"),
                     text_color=THEME["ACCENT_GOLD"] if is_pinned else THEME["TEXT_MAIN"], anchor="w",
                 ).pack(side="left", fill="x", expand=True)

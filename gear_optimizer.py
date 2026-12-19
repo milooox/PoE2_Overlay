@@ -1,7 +1,9 @@
 """Multi-Slot Gear Optimizer (Constraint Solver) + Live Stat Picker + PoB XML importer."""
 from __future__ import annotations
 
+import datetime
 import re
+import statistics
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
@@ -43,6 +45,87 @@ class OfferItem:
     mods: list[str] = field(default_factory=list)
     stats: dict[str, float] = field(default_factory=dict)
     free_sockets: int = 0
+    indexed: str = ""
+    age_text: str = ""
+    age_hours: float = 0.0
+    req_str: int = 0
+    req_dex: int = 0
+    req_int: int = 0
+    req_lvl: int = 0
+    price_fixer_warn: bool = False
+
+
+def equipped_slot_points(sw: int, sh: int) -> dict[str, tuple[int, int]]:
+    """Zwraca przybliżone współrzędne (cx, cy) 8 slotów założonego ekwipunku w oknie Inventory PoE 2."""
+    hud_w = min(float(sw), float(sh) * (16.0 / 9.0))
+    rw = hud_w * 0.345
+    rx0 = float(sw) - rw
+    ratios = {
+        "helmet": (0.485, 0.145),
+        "amulet": (0.640, 0.220),
+        "body": (0.485, 0.275),
+        "ring_1": (0.330, 0.275),
+        "ring_2": (0.640, 0.275),
+        "gloves": (0.315, 0.370),
+        "belt": (0.485, 0.388),
+        "boots": (0.655, 0.370),
+    }
+    return {k: (int(round(rx0 + fx * rw)), int(round(fy * float(sh)))) for k, (fx, fy) in ratios.items()}
+
+
+def format_listing_age(indexed_iso: str, now_utc: datetime.datetime | None = None) -> tuple[str, float]:
+    """Konwertuje znacznik czasu PoE Trade (ISO 8601) na czytelny wiek oferty i liczbę godzin."""
+    if not indexed_iso:
+        return "", 0.0
+    try:
+        dt = datetime.datetime.fromisoformat(indexed_iso.replace("Z", "+00:00"))
+        now = now_utc or datetime.datetime.now(datetime.timezone.utc)
+        hours = max(0.0, (now - dt).total_seconds() / 3600.0)
+        if hours < 1.0:
+            return f"{max(1, int(hours * 60))}m", hours
+        if hours < 48.0:
+            return f"{int(hours)}h", hours
+        return f"{int(hours // 24)}d", hours
+    except Exception:
+        return "", 0.0
+
+
+def _parse_requirements(reqs: list[dict]) -> dict[str, int]:
+    out = {"req_str": 0, "req_dex": 0, "req_int": 0, "req_lvl": 0}
+    for r in reqs or []:
+        if not isinstance(r, dict):
+            continue
+        name = str(r.get("name") or "").lower()
+        vals = r.get("values") or []
+        if not vals or not isinstance(vals[0], (list, tuple)) or not vals[0]:
+            continue
+        try:
+            num = int(re.sub(r"[^\d]", "", str(vals[0][0])) or 0)
+        except ValueError:
+            num = 0
+        if "level" in name:
+            out["req_lvl"] = num
+        elif "str" in name:
+            out["req_str"] = num
+        elif "dex" in name:
+            out["req_dex"] = num
+        elif "int" in name:
+            out["req_int"] = num
+    return out
+
+
+def mark_price_fixers(offers: list[OfferItem]) -> list[OfferItem]:
+    """Oznacza oferty podejrzanie tanie (<40% mediany #3..#10) lub bardzo stare (>4 dni)."""
+    if len(offers) >= 4:
+        sample = sorted(o.price_div for o in offers)[2:10]
+        med = statistics.median(sample) if sample else 0.0
+    else:
+        med = 0.0
+    for o in offers:
+        too_cheap = med > 0 and o.price_div < med * 0.40
+        too_old = o.age_hours > 96.0
+        o.price_fixer_warn = bool(too_cheap or too_old)
+    return offers
 
 
 @dataclass
@@ -147,6 +230,9 @@ def parse_trade_offer(raw_entry: dict, slot_key: str, market_db) -> OfferItem | 
     total_sockets = int(raw_entry.get("sockets") or 0)
     used_runes = len(raw_entry.get("runeMods") or [])
     free_socks = max(0, total_sockets - used_runes)
+    idx_iso = str(raw_entry.get("indexed") or "")
+    age_txt, age_hrs = format_listing_age(idx_iso)
+    reqs = _parse_requirements(raw_entry.get("requirements") or [])
     return OfferItem(
         slot=slot_key,
         item_id=str(raw_entry.get("id") or ""),
@@ -159,6 +245,13 @@ def parse_trade_offer(raw_entry: dict, slot_key: str, market_db) -> OfferItem | 
         mods=mods,
         stats=_extract_mod_stats(mods),
         free_sockets=free_socks,
+        indexed=idx_iso,
+        age_text=age_txt,
+        age_hours=age_hrs,
+        req_str=reqs["req_str"],
+        req_dex=reqs["req_dex"],
+        req_int=reqs["req_int"],
+        req_lvl=reqs["req_lvl"],
     )
 
 
@@ -203,19 +296,28 @@ def solve_gear_combination(
     rune_res_value: float = 18.0,
     pinned_items: dict[str, OfferItem] | None = None,
     rejected_ids: set[str] | None = None,
+    player_stats: dict[str, float] | None = None,
+    skip_price_fixers: bool = False,
 ) -> list[SolverResult]:
     """
     Znajduje najlepsze kombinacje przedmiotów między slotami mieszczące się w budżecie
-    i spełniające wszystkie wymagane progi (resy, life, spirit, atrybuty, puste sockety pod runy).
+    i spełniające wszystkie wymagane progi (resy, life, spirit, atrybuty, puste sockety, wymagania itemów).
     """
     pinned = pinned_items or {}
     rejected = rejected_ids or set()
+    pstats = player_stats or {}
+    p_lvl = float(pstats.get("lvl", 0) or 0)
     filtered_offers: dict[str, list[OfferItem]] = {}
     for s, items in slot_offers.items():
         if s in pinned:
             filtered_offers[s] = [pinned[s]]
         else:
-            avail = [it for it in items if not (it.item_id and it.item_id in rejected)]
+            avail = [
+                it for it in items
+                if not (it.item_id and it.item_id in rejected)
+                and not (skip_price_fixers and it.price_fixer_warn)
+                and not (p_lvl > 0 and it.req_lvl > p_lvl)
+            ]
             if avail:
                 filtered_offers[s] = avail
 
@@ -283,6 +385,17 @@ def solve_gear_combination(
                         dps_tot += v
                     else:
                         all_totals[k] = all_totals.get(k, 0.0) + v
+            if pstats:
+                tot_str = float(pstats.get("str", 0) or 0) + all_totals.get("str", 0.0)
+                tot_dex = float(pstats.get("dex", 0) or 0) + all_totals.get("dex", 0.0)
+                tot_int = float(pstats.get("int", 0) or 0) + all_totals.get("int", 0.0)
+                if any(
+                    (it.req_str > 0 and tot_str < it.req_str)
+                    or (it.req_dex > 0 and tot_dex < it.req_dex)
+                    or (it.req_int > 0 and tot_int < it.req_int)
+                    for it in chosen.values()
+                ):
+                    return
             solutions.append(
                 SolverResult(
                     items=dict(chosen),
@@ -371,7 +484,41 @@ def parse_pob_xml_full(xml_path: str) -> dict:
         if sname in _POB_SLOT_MAP and iid in items_by_id:
             equipped[_POB_SLOT_MAP[sname]] = _extract_mod_stats(items_by_id[iid])
 
-    return {"gaps": gaps, "equipped": equipped}
+    build_el = root.find(".//Build")
+    lvl = float(build_el.attrib.get("level", 0) or 0) if build_el is not None else 0.0
+    player = {
+        "lvl": lvl,
+        "str": float(stats.get("Str", 0.0)),
+        "dex": float(stats.get("Dex", 0.0)),
+        "int": float(stats.get("Int", 0.0)),
+    }
+    return {"gaps": gaps, "equipped": equipped, "player": player}
+
+
+def parse_clipboard_equipped_item(raw: str) -> tuple[str | None, dict[str, float]]:
+    """Parsuje tekst Ctrl+C założonego przedmiotu i zwraca (slot_key, statystyki)."""
+    from item_price_checker import parse_poe2_clipboard
+    item = parse_poe2_clipboard(raw)
+    if not item:
+        return None, {}
+    ic = item.item_class.lower()
+    slot_key = None
+    if "helmet" in ic:
+        slot_key = "helmet"
+    elif "amulet" in ic:
+        slot_key = "amulet"
+    elif "body" in ic:
+        slot_key = "body"
+    elif "belt" in ic:
+        slot_key = "belt"
+    elif "boot" in ic:
+        slot_key = "boots"
+    elif "glove" in ic:
+        slot_key = "gloves"
+    elif "ring" in ic:
+        slot_key = "ring_1"
+    mods = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+    return slot_key, _extract_mod_stats(mods)
 
 
 def compute_effective_constraints(

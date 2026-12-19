@@ -10,6 +10,9 @@ if ROOT not in sys.path:
 from gear_optimizer import (
     OfferItem,
     compute_effective_constraints,
+    equipped_slot_points,
+    mark_price_fixers,
+    parse_clipboard_equipped_item,
     parse_pob_xml_full,
     parse_pob_xml_gaps,
     parse_trade_offer,
@@ -138,6 +141,36 @@ class TestGearOptimizer(unittest.TestCase):
         self.assertEqual(sol_rej[0].items["boots"].item_id, "b_res")
         sol_pin = solve_gear_combination({"boots": [b_sock, b_res]}, {"cold_res": 15.0}, 5.0, pinned_items={"boots": b_res})
         self.assertEqual(sol_pin[0].items["boots"].item_id, "b_res")
+
+    def test_requirements_price_fixers_and_eq_scan_helpers(self) -> None:
+        pts = equipped_slot_points(2560, 1440)
+        self.assertEqual(set(pts.keys()), {"helmet", "amulet", "body", "ring_1", "ring_2", "gloves", "belt", "boots"})
+        self.assertTrue(all(1600 < x < 2560 and 100 < y < 700 for x, y in pts.values()))
+
+        # Wymagania Int=80 przy graczu Int=30 -> item wymagający 80 Int bez +Int jest odrzucany
+        g_hi_req = OfferItem("gloves", "g1", "HiInt", 1.0, "1 div", "", req_int=80, req_lvl=70)
+        g_ok_req = OfferItem("gloves", "g2", "LowInt", 2.0, "2 div", "", req_int=30, req_lvl=70)
+        sol_req = solve_gear_combination(
+            {"gloves": [g_hi_req, g_ok_req]}, {}, 5.0, player_stats={"lvl": 79, "str": 180, "dex": 95, "int": 30}
+        )
+        self.assertEqual(sol_req[0].items["gloves"].item_id, "g2")
+
+        # Price-fixer: 1 bardzo tania oferta (<40% mediany) jest oznaczana i pomijana
+        offers = [
+            OfferItem("ring_2", "pf", "FakeCheap", 0.1, "0.1 div", "", age_hours=1.0),
+            OfferItem("ring_2", "r2", "Real2", 2.0, "2.0 div", "", age_hours=2.0),
+            OfferItem("ring_2", "r3", "Real3", 2.2, "2.2 div", "", age_hours=3.0),
+            OfferItem("ring_2", "r4", "Real4", 2.5, "2.5 div", "", age_hours=1.0),
+        ]
+        mark_price_fixers(offers)
+        self.assertTrue(offers[0].price_fixer_warn)
+        sol_pf = solve_gear_combination({"ring_2": offers}, {}, 5.0, skip_price_fixers=True)
+        self.assertEqual(sol_pf[0].items["ring_2"].item_id, "r2")
+
+        skey, st = parse_clipboard_equipped_item("Item Class: Belts\nRarity: Rare\nMind Girdle\n--------\n+90 to maximum Life\n+25% to Chaos Resistance")
+        self.assertEqual(skey, "belt")
+        self.assertEqual(st["life"], 90.0)
+        self.assertEqual(st["chaos_res"], 25.0)
 
 
 if __name__ == "__main__":
