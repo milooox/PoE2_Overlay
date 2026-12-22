@@ -18,8 +18,87 @@ import urllib.request
 
 TRADE_URL = "https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast"
 API_SEARCH = "/api/trade2/search/poe2/Conquerors%20of%20Wraeclast"
+TRADE_WINDOW_TITLE = "PoE 2 Trade — Zaloguj się i zminimalizuj / schowaj"
 MAX_POST_BYTES = 131072
 _CDP_SEQ = itertools.count(1)
+
+
+def bring_trade_window_to_front(
+    hwnd: int = 0,
+    pid: int | None = None,
+    title_prefix: str = "PoE 2 Trade",
+) -> int:
+    """Przywraca zminimalizowane/schowane okno PoE Trade i wyciąga je na wierzch (Win32)."""
+    if sys.platform != "win32":
+        return 0
+    try:
+        from ctypes import wintypes
+
+        u32 = ctypes.windll.user32
+        u32.IsWindow.argtypes = [wintypes.HWND]
+        u32.IsWindow.restype = wintypes.BOOL
+        u32.IsIconic.argtypes = [wintypes.HWND]
+        u32.IsIconic.restype = wintypes.BOOL
+        u32.IsWindowVisible.argtypes = [wintypes.HWND]
+        u32.IsWindowVisible.restype = wintypes.BOOL
+        u32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+        u32.ShowWindow.restype = wintypes.BOOL
+        u32.SetWindowPos.argtypes = [
+            wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+            ctypes.c_int, ctypes.c_int, wintypes.UINT,
+        ]
+        u32.SetWindowPos.restype = wintypes.BOOL
+        u32.BringWindowToTop.argtypes = [wintypes.HWND]
+        u32.BringWindowToTop.restype = wintypes.BOOL
+        u32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        u32.SetForegroundWindow.restype = wintypes.BOOL
+
+        target = int(hwnd or 0)
+        if not (target and u32.IsWindow(wintypes.HWND(target))):
+            target = 0
+            found: list[int] = []
+            low_pref = (title_prefix or "").lower()
+            EnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+            def _cb(h, _lp):
+                length = u32.GetWindowTextLengthW(h)
+                if length <= 0:
+                    return True
+                buf = ctypes.create_unicode_buffer(length + 1)
+                u32.GetWindowTextW(h, buf, length + 1)
+                title = buf.value or ""
+                if low_pref and title.lower().startswith(low_pref):
+                    found.append(int(h))
+                    return False
+                if pid is not None:
+                    wpid = wintypes.DWORD(0)
+                    u32.GetWindowThreadProcessId(h, ctypes.byref(wpid))
+                    if int(wpid.value) == int(pid) and title.strip():
+                        found.append(int(h))
+                        return False
+                return True
+
+            u32.EnumWindows(EnumProc(_cb), 0)
+            if found:
+                target = found[0]
+
+        if not target:
+            return 0
+
+        h_target = wintypes.HWND(target)
+        if u32.IsIconic(h_target) or not u32.IsWindowVisible(h_target):
+            u32.ShowWindow(h_target, 9)  # SW_RESTORE
+        else:
+            u32.ShowWindow(h_target, 5)  # SW_SHOW
+        # Krótkie podbicie TOPMOST -> NOTOPMOST obchodzi ograniczenie fokusu Windows
+        swp_flags = 0x0043  # SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW
+        u32.SetWindowPos(h_target, wintypes.HWND(-1), 0, 0, 0, 0, swp_flags)
+        u32.SetWindowPos(h_target, wintypes.HWND(-2), 0, 0, 0, 0, swp_flags)
+        u32.BringWindowToTop(h_target)
+        u32.SetForegroundWindow(h_target)
+        return target
+    except Exception:
+        return 0
 
 
 def is_allowed_loopback_request(headers, expected_port: int) -> bool:
@@ -166,8 +245,16 @@ class TradeBridgeClient:
 
     def show_window(self, timeout: float = 2.0) -> bool:
         try:
+            if sys.platform == "win32":
+                try:
+                    ctypes.windll.user32.AllowSetForegroundWindow(0xFFFFFFFF)
+                except Exception:
+                    pass
             res = self._get_json("/show", timeout=timeout)
-            return bool(res.get("ok"))
+            if res.get("ok"):
+                bring_trade_window_to_front(hwnd=int(res.get("hwnd") or 0), title_prefix="PoE 2 Trade")
+                return True
+            return False
         except Exception:
             return False
 
@@ -658,8 +745,21 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
                 self._send_json({"ok": True})
             elif parsed.path == "/show":
                 if win_ref["win"]:
-                    win_ref["win"].show()
-                self._send_json({"ok": True})
+                    try:
+                        win_ref["win"].show()
+                    except Exception:
+                        pass
+                    try:
+                        win_ref["win"].restore()
+                    except Exception:
+                        pass
+                    hwnd = bring_trade_window_to_front(title_prefix="PoE 2 Trade")
+                    self._send_json({"ok": True, "hwnd": hwnd})
+                elif win_ref["edge_proc"] and win_ref["edge_proc"].poll() is None:
+                    hwnd = bring_trade_window_to_front(pid=win_ref["edge_proc"].pid, title_prefix="Path of Exile")
+                    self._send_json({"ok": True, "hwnd": hwnd})
+                else:
+                    self._send_json({"ok": False, "error": "Okno PoE Trade jest zamknięte"})
             elif parsed.path == "/hide":
                 if win_ref["win"]:
                     win_ref["win"].hide()
@@ -718,7 +818,7 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
     try:
         import webview
         win = webview.create_window(
-            "PoE 2 Trade — Zaloguj się i zminimalizuj / schowaj",
+            TRADE_WINDOW_TITLE,
             TRADE_URL,
             width=1100,
             height=760,

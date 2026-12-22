@@ -97,6 +97,21 @@ class TestTradeBridge(unittest.TestCase):
         self.assertIn("X-Requested-With", snippet)
         self.assertIn("XMLHttpRequest", snippet)
 
+    def test_show_window_restores_and_focuses_trade_window(self) -> None:
+        client = TradeBridgeClient(port=18765)
+        with patch.object(client, "_get_json", return_value={"ok": True, "hwnd": 12345}) as m_get, \
+                patch("trade_bridge.bring_trade_window_to_front", return_value=12345) as m_front:
+            self.assertTrue(client.show_window())
+        m_get.assert_called_once_with("/show", timeout=2.0)
+        m_front.assert_called_once_with(hwnd=12345, title_prefix="PoE 2 Trade")
+
+        tb_path = os.path.join(ROOT, "trade_bridge.py")
+        with open(tb_path, "r", encoding="utf-8") as f:
+            src = f.read()
+        idx = src.find('elif parsed.path == "/show":')
+        self.assertGreater(idx, 0)
+        self.assertIn(".restore()", src[idx:idx + 360])
+
 
 if __name__ == "__main__":
     unittest.main()

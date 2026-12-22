@@ -59,10 +59,14 @@ from trade_bridge import TradeBridgeClient
 from ui_theme import THEME, MODULE_DEFS, enable_dark_titlebar, make_glass_card_image
 import updater
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 DEFAULT_GITHUB_REPO = "milooox/PoE2_Overlay"
 
 RELEASE_NOTES_V110 = [
+    ("🔧 Poprawka v1.1.1 — Okno PoE Trade", [
+        "Naprawiono brak reakcji po kliknięciu 'Otwórz / Połącz z PoE Trade', gdy okno było zminimalizowane — endpoint /show wywołuje teraz .restore() oraz Win32 SW_RESTORE + SetForegroundWindow (również w trybie Edge CDP).",
+        "Dodano przycisk '🔄 Restartuj okno' obok przycisku połączenia w Ustawieniach.",
+    ]),
     ("🧭 Nowy układ interfejsu (7 modułów w bocznym menu)", [
         "Rozdzielenie modułów na czytelne zakładki (Mapy, Handel & Gear, Ekspedycja, Stash & EQ, Frenzy & Mysz, Kampania, Filtry) w nowym module main_tabs.py.",
         "Powiększone główne okno (980×630; 980×760 z konsolą logów) bez przycinania kart, przełączników i dolnych przycisków.",
@@ -1294,9 +1298,20 @@ class PoE2HelperApp:
             self._safe_ui(_upd)
         threading.Thread(target=worker, daemon=True).start()
 
-    def _open_trade_login(self) -> None:
+    def _open_trade_login(self, force_restart: bool = False) -> None:
         def worker():
-            if self.trade_client.is_alive() and self.trade_client.show_window():
+            if force_restart:
+                self.trade_client.shutdown(timeout=1.0)
+                if self._closing_event.wait(0.4):
+                    return
+            elif self.trade_client.is_alive() and self.trade_client.show_window():
+                def _restored():
+                    if hasattr(self, "lbl_trade_status"):
+                        self.lbl_trade_status.configure(text="● PoE Trade: okno przywrócone na wierzch", text_color=THEME["TIER_A"])
+                    if hasattr(self, "lbl_hdr_status"):
+                        self.lbl_hdr_status.configure(text_color=THEME["TIER_A"])
+                    self._log("Przywrócono okno PoE Trade na wierzch.")
+                self._safe_ui(_restored)
                 return
 
             def _launch():

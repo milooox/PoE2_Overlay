@@ -183,7 +183,17 @@ class SettingsWindow(ctk.CTkToplevel):
             parent, text="Połączenie z PoE Trade (Edge WebView2)",
             font=("Segoe UI", 12, "bold"), text_color=THEME["ACCENT_GOLD"],
         ).pack(anchor="w", padx=12, pady=(6, 6))
-        self._btn_sec(parent, "🌐 Otwórz / Połącz z PoE Trade", self.app._open_trade_login, width=220).pack(anchor="w", padx=12)
+        trow = ctk.CTkFrame(parent, fg_color="transparent")
+        trow.pack(fill="x", padx=12, pady=(0, 4))
+        self._btn_sec(trow, "🌐 Otwórz / Połącz z PoE Trade", self.app._open_trade_login, width=220).pack(side="left", padx=(0, 8))
+        self._btn_sec(
+            trow, "🔄 Restartuj okno", lambda: self.app._open_trade_login(force_restart=True), width=145
+        ).pack(side="left")
+        ctk.CTkLabel(
+            parent,
+            text="Jeśli okno było zminimalizowane, kliknięcie przywróci je na wierzch.",
+            font=("Segoe UI", 10), text_color=THEME["TEXT_MUTED"],
+        ).pack(anchor="w", padx=12)
 
     def _build_hotkeys(self, parent) -> None:
         ctk.CTkLabel(
