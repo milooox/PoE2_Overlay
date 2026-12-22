@@ -6,9 +6,23 @@ from mouse_helper import get_running_poe2_exe_path
 
 
 RE_ENTERED = re.compile(r"You have entered (.+?)\.\s*$")
+RE_LOADING_SCREEN = re.compile(r"\[LOADING SCREEN\]\s+\((.+?)\)\s+Duration\s*=")
+RE_LOG_TIMESTAMP = re.compile(r"^(\d{4}/\d{2}/\d{2}\s+\d{2}:\d{2}:\d{2})\b")
+SESSION_OPEN_MARKER = "***** LOG FILE OPENING *****"
 RE_LEVEL = re.compile(r"is now level (\d+)\s*$")
 RE_NPC_DIALOG = re.compile(r"\]\s+([A-Z][A-Za-z' \-]{1,34}):\s+\S")
 MAX_READ_CHUNK_BYTES = 512 * 1024
+
+
+def parse_log_timestamp(line: str) -> float | None:
+    """Parsuje znacznik czasu 'YYYY/MM/DD HH:MM:SS' z początku linii Client.txt."""
+    m = RE_LOG_TIMESTAMP.match(line.strip())
+    if not m:
+        return None
+    try:
+        return float(time.mktime(time.strptime(m.group(1), "%Y/%m/%d %H:%M:%S")))
+    except (OverflowError, ValueError):
+        return None
 
 
 def _steam_library_client_candidates() -> list[str]:
@@ -97,6 +111,11 @@ class ClientLogWatcher:
         m_ent = RE_ENTERED.search(s)
         if m_ent:
             return ("area", m_ent.group(1).strip())
+        m_ls = RE_LOADING_SCREEN.search(s)
+        if m_ls:
+            area = m_ls.group(1).strip()
+            if area and area.lower() != "(null)":
+                return ("area", area)
         m_lvl = RE_LEVEL.search(s)
         if m_lvl:
             return ("level", m_lvl.group(1))
@@ -150,3 +169,44 @@ class ClientLogWatcher:
         except OSError:
             pass
         return events
+
+    def read_current_session_areas(
+        self,
+        max_bytes: int = 1024 * 1024,
+        max_age_sec: float = 18 * 3600.0,
+        now: float | None = None,
+    ) -> list[tuple[float, str]]:
+        """Odczytuje chronologiczną listę (timestamp, nazwa_strefy) z bieżącej sesji PoE 2."""
+        if not self.path or not os.path.isfile(self.path):
+            return []
+        cur_now = time.time() if now is None else float(now)
+        try:
+            size = os.path.getsize(self.path)
+            start = max(0, size - max(1024, int(max_bytes)))
+            with open(self.path, "r", encoding="utf-8", errors="ignore") as f:
+                f.seek(start)
+                chunk = f.read()
+        except OSError:
+            return []
+        lines = chunk.splitlines()
+        if start > 0 and lines:
+            lines = lines[1:]
+
+        last_open_idx = -1
+        for i, line in enumerate(lines):
+            if SESSION_OPEN_MARKER in line:
+                last_open_idx = i
+        if last_open_idx >= 0:
+            lines = lines[last_open_idx + 1:]
+
+        out: list[tuple[float, str]] = []
+        for line in lines:
+            ev = self.parse_line(line)
+            if not ev or ev[0] != "area":
+                continue
+            ts = parse_log_timestamp(line)
+            if ts is None:
+                continue
+            if (cur_now - ts) <= max_age_sec and ts <= cur_now + 60.0:
+                out.append((ts, ev[1]))
+        return out

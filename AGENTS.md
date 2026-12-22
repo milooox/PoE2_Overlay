@@ -4,7 +4,8 @@
 Projekt `PoE2_Overlay` jest podzielony na wyspecjalizowane, niezależne moduły. **Nie dopisuj nowej logiki biznesowej, zapytań HTTP ani klas nakładek bezpośrednio do `frenzy_overlay.py`** — rozwijaj je we właściwym module i spinaj w głównym oknie wyłącznie cienką warstwą callbacków:
 
 - `frenzy_overlay.py` (`PoE2HelperApp`) — główna powłoka UI (`CustomTkinter`), przełączanie zakładek, globalna pętla skrótów (`_poll_hotkeys` sterowana przez `self.hotkeys_active`), bezpieczne wątkowo logowanie w pamięci (`_log`, `_safe_ui`, `_schedule_after`) oraz spięcie modułów i cyklu życia (`_quit`).
-- `overlays.py` — wszystkie pływające nakładki ekranowe `tk.Toplevel` (`FrenzyOverlay`, `ExpeditionOverlay`, `StashDebugOverlay`, `MapToastOverlay`, `CampaignOverlay`), pełnoekranowy `RegionSelector` oraz helpery Win32 (`set_click_through`, `enable_dpi_awareness`, `get_screen_size`).
+- `main_tabs.py` — wydzielone kreatory 7 zakładek głównego okna w układzie z bocznym menu (`Mapy`, `Handel & Gear`, `Ekspedycja`, `Stash & EQ`, `Frenzy & Mysz`, `Kampania`, `Filtry`).
+- `overlays.py` — wszystkie pływające nakładki ekranowe `tk.Toplevel` (`FrenzyOverlay`, `ExpeditionOverlay`, `StashDebugOverlay`, `MapToastOverlay`, `MapLiveTimerOverlay`, `CampaignOverlay`), pełnoekranowy `RegionSelector` oraz helpery Win32 (`set_click_through`, `enable_dpi_awareness`, `get_screen_size`).
 - `ui_theme.py` — centralna paleta kolorów (`THEME`), definicje modułów (`MODULE_DEFS`), ciemny pasek tytułu DWM (`enable_dark_titlebar`) i generowanie kart *frosted glass*.
 - `settings_window.py` — okna modalne i narzędziowe: `SettingsWindow` (⚙️), `ChangelogWindow`, `ItemPriceWindow` (wycena `Alt+F` z licznikiem sekwencji `_search_seq`) oraz `StashScannerWindow`.
 - `trade_bridge.py` — dwa komponenty w jednym module:
@@ -14,7 +15,7 @@ Projekt `PoE2_Overlay` jest podzielony na wyspecjalizowane, niezależne moduły.
 - `map_tracker.py` (`MapTracker`) — bezpieczny wątkowo pomiar czasu na mapie i zdobytego/straconego EXP między wejściem na mapę a powrotem do Hideoutu. Obsługuje wznawianie mapy po szybkim wypadzie na trade (`resume_window_sec`), identyfikatory uruchomień (`run_id`) oraz auto-detekcję aktywnej postaci (altów) po delcie XP (`resolve_xp_from_snapshots`).
 - `client_log_watcher.py` (`ClientLogWatcher`) — pasywny czytnik `Client.txt` (`read-only`, `seek` na koniec, limit odczytu `MAX_READ_CHUNK_BYTES`, auto-odkrywanie ścieżki z uruchomionego procesu PoE 2 oraz bibliotek Steam `libraryfolders.vdf`).
 - `item_price_checker.py` — parser schowka PoE 2 (`parse_poe2_clipboard`), baza statystyk (`StatDatabase`) i generator zapytań (`build_trade_query`).
-- `gear_optimizer.py` & `gear_optimizer_ui.py` — constraint solver i UI doboru wieloslotowych ulepszeń EQ (presety, progi, puste sockety run, wymagania atrybutów, detekcja price-fixerów, skan EQ i import PoB `.xml` z limitem rozmiaru).
+- `gear_optimizer.py`, `gear_paperdoll.py` & `gear_optimizer_ui.py` — constraint solver, interaktywna wizualizacja ekwipunku PoE 2 (paperdoll z tooltipami wymagań) i UI doboru wieloslotowych ulepszeń EQ (presety, progi, puste sockety run, wymagania atrybutów, detekcja price-fixerów, skan EQ i import PoB `.xml` z limitem rozmiaru).
 - `rune_scanner.py` (`RuneScanner`) — bezstanowe wykrywanie siatki kafelków run, konsensus dla całego okna i dopasowywanie wzorców z `runes/`.
 - `market_prices.py` (`MarketDatabase`) — odporne na częściowe błędy pobieranie kursów i cen z `poe.ninja` (z `threading.Lock`) oraz parsowanie nagród.
 - `filters_manager.py` (`FiltersManager`) — instalacja paczek `.filter` i `.mp3` z `filters/` do folderu PoE 2.

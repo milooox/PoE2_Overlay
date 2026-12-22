@@ -8,7 +8,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from campaign_guide import CampaignGuide
-from client_log_watcher import ClientLogWatcher
+from client_log_watcher import ClientLogWatcher, parse_log_timestamp
 from quest_ocr_tracker import QuestOcrTracker
 
 
@@ -72,6 +72,33 @@ class TestCampaignGuide(unittest.TestCase):
                 w.poll_events(),
                 [("area", "The Grelwood"), ("npc", "Renly"), ("level", "4")],
             )
+
+    def test_client_log_watcher_parses_poe2_loading_screen_and_session_areas(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            log_p = os.path.join(td, "Client.txt")
+            old_line = (
+                "2026/12/21 20:00:00 100 [INFO Client 1] [LOADING SCREEN] (OldMap) Duration = 1.2 seconds\n"
+                "2026/12/22 07:28:21 ***** LOG FILE OPENING *****\n"
+                "2026/12/22 07:29:13 200 [INFO Client 2] [LOADING SCREEN] (Felled Hideout) Duration = 2.2 seconds\n"
+                "2026/12/22 07:34:03 201 [INFO Client 2] [SCENE] Set Source [Atlas]\n"
+                "2026/12/22 07:34:05 202 [INFO Client 2] [LOADING SCREEN] (Mausoleum) Duration = 1.4 seconds\n"
+            )
+            with open(log_p, "w", encoding="utf-8") as f:
+                f.write(old_line)
+            w = ClientLogWatcher(log_p)
+            self.assertIsNone(w.parse_line("2026/12/22 07:34:03 201 [INFO Client 2] [SCENE] Set Source [Atlas]"))
+            self.assertEqual(
+                w.parse_line("2026/12/22 08:43:27 999 [INFO Client 2] [LOADING SCREEN] (Overgrown) Duration = 1.35225 seconds"),
+                ("area", "Overgrown"),
+            )
+            now_ts = parse_log_timestamp("2026/12/22 09:00:00")
+            areas = w.read_current_session_areas(now=now_ts)
+            self.assertEqual([a for _ts, a in areas], ["Felled Hideout", "Mausoleum"])
+
+            with open(log_p, "a", encoding="utf-8") as f:
+                f.write("2026/12/22 08:43:27 999 [INFO Client 2] [LOADING SCREEN] (Overgrown) Duration = 1.35225 seconds\n")
+                f.write("2026/12/22 08:43:28 999 [INFO Client 2] [SCENE] Set Source [Atlas]\n")
+            self.assertEqual(w.poll_events(), [("area", "Overgrown")])
 
 
 if __name__ == "__main__":

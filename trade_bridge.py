@@ -211,8 +211,9 @@ class TradeBridgeClient:
     def search_raw(self, payload: dict, timeout: float = 15.0) -> dict:
         return self._post_json("/search_raw", payload, timeout=timeout)
 
-    def search_items(self, payload: dict, timeout: float = 12.0) -> dict:
-        return self._post_json("/search_items", payload, timeout=timeout)
+    def search_items(self, payload: dict, timeout: float = 35.0, limit: int = 40) -> dict:
+        lim = max(1, min(60, int(limit)))
+        return self._post_json(f"/search_items?limit={lim}", payload, timeout=timeout)
 
     def travel_hideout(self, token: str, timeout: float = 8.0) -> dict:
         return self._post_json("/travel_hideout", {"token": token}, timeout=timeout)
@@ -321,7 +322,7 @@ def _cdp_eval_js(cdp_port: int, expr: str) -> dict:
     path = parsed.path or "/"
     req_id = next(_CDP_SEQ)
 
-    sock = socket.create_connection((host, port), timeout=12)
+    sock = socket.create_connection((host, port), timeout=30)
     try:
         key = base64.b64encode(os.urandom(16)).decode("ascii")
         req = (
@@ -481,6 +482,7 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
                 var xhr = new XMLHttpRequest();
                 xhr.open('POST', {json.dumps(API_SEARCH)}, false);
                 xhr.setRequestHeader('Content-Type', 'application/json');
+                xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
                 xhr.send({json.dumps(payload_str)});
                 if (xhr.status < 200 || xhr.status >= 300) {{
                     return {{ error: 'Search HTTP ' + xhr.status, detail: (xhr.responseText || '').slice(0, 200) }};
@@ -509,13 +511,14 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
         return _eval_js(js)
 
     def js_search_items(payload_str: str, limit: int = 20) -> dict:
-        lim = max(1, min(20, int(limit)))
+        lim = max(1, min(60, int(limit)))
         js = f"""
         (function() {{
             try {{
                 var xhr = new XMLHttpRequest();
                 xhr.open('POST', {json.dumps(API_SEARCH)}, false);
                 xhr.setRequestHeader('Content-Type', 'application/json');
+                xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
                 xhr.send({json.dumps(payload_str)});
                 if (xhr.status < 200 || xhr.status >= 300) {{
                     return {{ error: 'Search HTTP ' + xhr.status, detail: (xhr.responseText || '').slice(0, 200) }};
@@ -555,6 +558,8 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
                         implicitMods: r.item.implicitMods || [],
                         enchantMods: r.item.enchantMods || [],
                         runeMods: r.item.runeMods || [],
+                        extended: r.item.extended || {{}},
+                        properties: r.item.properties || [],
                         sockets: (r.item.sockets || []).length
                     }};
                 }}).filter(Boolean);
@@ -573,6 +578,7 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
                 var xhr = new XMLHttpRequest();
                 xhr.open('POST', '/api/trade2/whisper', false);
                 xhr.setRequestHeader('Content-Type', 'application/json');
+                xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
                 xhr.send({json.dumps(payload_str)});
                 if (xhr.status < 200 || xhr.status >= 300) {{
                     return {{ error: 'Whisper/Hideout HTTP ' + xhr.status, detail: (xhr.responseText || '').slice(0, 200) }};
@@ -690,7 +696,12 @@ def run_trade_bridge(port: int, storage_dir: str, show_on_start: bool = True) ->
                     self._send_json({"error": err_msg or "Invalid request"}, status_code)
                     return
                 if parsed.path == "/search_items":
-                    self._send_json(js_search_items(body))
+                    qs = urllib.parse.parse_qs(parsed.query)
+                    try:
+                        lim = int(qs.get("limit", ["20"])[0])
+                    except (ValueError, TypeError):
+                        lim = 20
+                    self._send_json(js_search_items(body, limit=lim))
                 elif parsed.path == "/travel_hideout":
                     self._send_json(js_travel_hideout(body))
                 else:

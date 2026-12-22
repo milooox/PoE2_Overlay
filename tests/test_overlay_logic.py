@@ -146,6 +146,7 @@ class TestOverlayLogic(unittest.TestCase):
         self.app.exp_ov_ctrl = Mock()
         self.app.stash_ov_ctrl = Mock()
         self.app.map_toast_ctrl = Mock()
+        self.app.map_live_ov = Mock()
         self.app.camp_ov_ctrl = Mock()
 
         self.app._quit()
@@ -156,6 +157,7 @@ class TestOverlayLogic(unittest.TestCase):
         self.app.trade_client.shutdown.assert_called_once()
         self.app.trade_proc.terminate.assert_called_once()
         self.app.map_toast_ctrl.destroy.assert_called_once()
+        self.app.map_live_ov.destroy.assert_called_once()
         self.app.stash_ov_ctrl.destroy.assert_called_once()
 
     def test_embedded_base64_templates_decode_cleanly(self) -> None:

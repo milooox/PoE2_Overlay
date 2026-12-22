@@ -23,11 +23,13 @@ THEME = {
 }
 
 MODULE_DEFS = [
-    ("frenzy", "🎯 Frenzy", "Frenzy Charge + Myszka PoE 2"),
-    ("exp", "🧭 Ekspedycja", "Ekspedycja & PoE Trade"),
-    ("stash", "📦 Stash", "Skaner Stasha + Zrzut EQ"),
+    ("maps", "🗺️ Mapy", "Licznik czasu na mapce & XP"),
+    ("trade", "⚖️ Handel & Gear", "Rynek poe.ninja, Gear Optimizer & Price Check"),
+    ("exp", "🧭 Ekspedycja", "Skaner Ekspedycji & Tier Run"),
+    ("stash", "📦 Stash & EQ", "Skaner Stasha + Zrzut EQ"),
+    ("frenzy", "🎯 Frenzy & Mysz", "Frenzy Charge + Auto-kliker MMB"),
+    ("camp", "📜 Kampania", "Poradnik Kampanii (poe2way)"),
     ("filters", "🎛️ Filtry", "Filtry kasynowe PoE 2"),
-    ("camp", "🗺️ Kampania", "Kampania (poe2way + Client.txt)"),
 ]
 
 

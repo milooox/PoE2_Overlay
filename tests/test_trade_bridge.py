@@ -87,6 +87,16 @@ class TestTradeBridge(unittest.TestCase):
             self.assertEqual(len(calls_429), 1)
             self.assertIn("429", res429["error"])
 
+    def test_whisper_endpoint_sets_xmlhttprequest_header(self) -> None:
+        tb_path = os.path.join(ROOT, "trade_bridge.py")
+        with open(tb_path, "r", encoding="utf-8") as f:
+            src = f.read()
+        idx = src.find("'/api/trade2/whisper'")
+        self.assertGreater(idx, 0)
+        snippet = src[idx:idx + 220]
+        self.assertIn("X-Requested-With", snippet)
+        self.assertIn("XMLHttpRequest", snippet)
+
 
 if __name__ == "__main__":
     unittest.main()

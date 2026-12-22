@@ -7,9 +7,15 @@ HUB_AREA_EXACT = frozenset({
     "clearfell encampment",
     "the ardura caravan",
     "the ziggurat encampment",
+    "ziggurat encampment",
     "the ziggurat refuge",
+    "the hideaway",
+    "all that remains",
     "kingsmarch",
     "the refuge",
+    "monastery of the keepers",
+    "vaal ruins",
+    "sanctuary",
 })
 
 
@@ -148,6 +154,9 @@ class MapTracker:
         self._run_seq: int = 0
         self.active_run_id: int = 0
         self.active_map: str | None = None
+        self.sub_area: str | None = None
+        self.visited_areas: set[str] = set()
+        self._last_event_ts: float | None = None
         self.map_start_ts: float | None = None
         self.accumulated_sec: float = 0.0
         self.resumed_count: int = 0
@@ -173,21 +182,38 @@ class MapTracker:
                 finished = self._pause_or_finish_locked(ts, save_resumable=True)
                 return None, finished
 
-            if self.active_map == clean:
-                return None, None
+            if self.active_map is not None:
+                # Stara porzucona sesja (> 2h bez przejścia) -> rozpocznij nową mapę
+                if self._last_event_ts is not None and (ts - self._last_event_ts) > 7200.0:
+                    self._clear_active_locked()
+                else:
+                    self._last_event_ts = ts
+                    if clean == self.active_map:
+                        self.sub_area = None
+                    else:
+                        # Zejście do podziemi / bocznej areny bossa w ramach tej samej mapy
+                        self.sub_area = clean
+                        self.visited_areas.add(clean)
+                    return None, None
 
-            # Sprawdź, czy gracz wraca z Hideoutu na tę samą mapę (np. po szybkim trade / zrzucie do Stasha)
+            # Sprawdź, czy gracz wraca z Hideoutu na tę samą mapę (lub do jej podziemi po trade / zrzucie)
             if (
                 self.active_map is None
                 and self._resumable is not None
                 and self.resume_window_sec > 0.0
-                and self._resumable["area"] == clean
+                and (
+                    self._resumable["area"] == clean
+                    or clean in self._resumable.get("visited_areas", ())
+                )
                 and (ts - self._resumable["paused_ts"]) <= self.resume_window_sec
             ):
                 snap = self._resumable
                 self._resumable = None
                 self.active_run_id = int(snap["run_id"])
-                self.active_map = clean
+                self.active_map = str(snap["area"])
+                self.visited_areas = set(snap.get("visited_areas") or {self.active_map})
+                self.sub_area = None if clean == self.active_map else clean
+                self._last_event_ts = ts
                 self.map_start_ts = ts
                 self.accumulated_sec = float(snap["accumulated_sec"])
                 self.resumed_count = int(snap["resumed_count"]) + 1
@@ -195,7 +221,7 @@ class MapTracker:
                 self.start_level = snap["start_level"]
                 self.start_snapshot = dict(snap["start_snapshot"])
                 need_xp_fetch = self.start_xp is None and not self.start_snapshot
-                return (clean if need_xp_fetch else None), None
+                return (self.active_map if need_xp_fetch else None), None
 
             # Wejście na zupełnie nową mapę (lub po wygaśnięciu okna wznowienia)
             self._resumable = None
@@ -203,6 +229,9 @@ class MapTracker:
             self._run_seq += 1
             self.active_run_id = self._run_seq
             self.active_map = clean
+            self.sub_area = None
+            self.visited_areas = {clean}
+            self._last_event_ts = ts
             self.map_start_ts = ts
             self.accumulated_sec = 0.0
             self.resumed_count = 0
@@ -222,6 +251,7 @@ class MapTracker:
             self._resumable = {
                 "run_id": self.active_run_id,
                 "area": self.active_map,
+                "visited_areas": set(self.visited_areas),
                 "paused_ts": ts,
                 "accumulated_sec": total_dur,
                 "resumed_count": self.resumed_count,
@@ -243,6 +273,9 @@ class MapTracker:
 
     def _clear_active_locked(self) -> None:
         self.active_map = None
+        self.sub_area = None
+        self.visited_areas = set()
+        self._last_event_ts = None
         self.map_start_ts = None
         self.accumulated_sec = 0.0
         self.resumed_count = 0
@@ -326,3 +359,97 @@ class MapTracker:
             self.history.insert(0, res)
             del self.history[50:]
         return res
+
+    def get_active_status(self, now: float | None = None) -> dict:
+        """Zwraca aktualny stan stopera mapy (wątkowo bezpiecznie): active / paused / idle."""
+        ts = time.time() if now is None else float(now)
+        with self._lock:
+            if self.active_map and self.map_start_ts is not None:
+                elapsed = self.accumulated_sec + max(0.0, ts - self.map_start_ts)
+                disp = f"{self.active_map} ({self.sub_area})" if self.sub_area else self.active_map
+                return {
+                    "state": "active",
+                    "area": self.active_map,
+                    "sub_area": self.sub_area,
+                    "display_area": disp,
+                    "elapsed_sec": elapsed,
+                    "resumed": self.resumed_count > 0,
+                }
+            if (
+                self._resumable is not None
+                and self.resume_window_sec > 0.0
+                and (ts - self._resumable["paused_ts"]) <= self.resume_window_sec
+            ):
+                left = max(0.0, self.resume_window_sec - (ts - self._resumable["paused_ts"]))
+                area = str(self._resumable["area"])
+                return {
+                    "state": "paused",
+                    "area": area,
+                    "sub_area": None,
+                    "display_area": area,
+                    "elapsed_sec": float(self._resumable["accumulated_sec"]),
+                    "resume_left_sec": left,
+                }
+            return {
+                "state": "idle",
+                "area": "",
+                "sub_area": None,
+                "display_area": "",
+                "elapsed_sec": 0.0,
+                "resumed": False,
+            }
+
+    def get_session_stats(self) -> dict:
+        """Zwraca zbiorcze statystyki bieżącej sesji oraz kopię historii map."""
+        with self._lock:
+            hist = list(self.history)
+        maps_count = len(hist)
+        total_sec = sum(max(0.0, r.duration_sec) for r in hist)
+        avg_sec = (total_sec / maps_count) if maps_count > 0 else 0.0
+        xp_runs = [r for r in hist if r.xp_gained is not None]
+        if xp_runs:
+            total_xp: int | None = sum(int(r.xp_gained or 0) for r in xp_runs)
+            xp_dur = sum(max(0.0, r.duration_sec) for r in xp_runs)
+            avg_xp_per_hour: int | None = int(round(total_xp * 3600.0 / xp_dur)) if (xp_dur > 0 and total_xp > 0) else None
+        else:
+            total_xp = None
+            avg_xp_per_hour = None
+        return {
+            "maps_count": maps_count,
+            "total_sec": total_sec,
+            "avg_sec": avg_sec,
+            "total_xp": total_xp,
+            "avg_xp_per_hour": avg_xp_per_hour,
+            "history": hist,
+        }
+
+    def reset_session(self) -> None:
+        """Czyści historię ukończonych map w bieżącej sesji (nie przerywa aktualnej mapy)."""
+        with self._lock:
+            self.history.clear()
+
+    def load_session_events(
+        self,
+        events: list[tuple[float, str]],
+        now: float | None = None,
+        max_active_age_sec: float = 7200.0,
+    ) -> int:
+        """Odtwarza historię map z chronologicznej listy (timestamp, area) bieżącej sesji Client.txt."""
+        cur_now = time.time() if now is None else float(now)
+        for ts, area in events:
+            _started, finished = self.on_area_entered(area, now=ts)
+            if finished is not None:
+                self.finalize_run(finished)
+        with self._lock:
+            if (
+                self.active_map
+                and self.map_start_ts is not None
+                and (cur_now - self.map_start_ts) > max_active_age_sec
+            ):
+                self._clear_active_locked()
+            if (
+                self._resumable is not None
+                and (cur_now - self._resumable["paused_ts"]) > self.resume_window_sec
+            ):
+                self._resumable = None
+            return len(self.history)

@@ -11,7 +11,7 @@ class SettingsWindow(ctk.CTkToplevel):
         super().__init__(app.root)
         self.app = app
         self.title("Ustawienia — PoE2 Helper")
-        self.geometry("640x525")
+        self.geometry("640x575")
         self.resizable(False, False)
         self.configure(fg_color=THEME["BG_ROOT"])
         try:
@@ -293,6 +293,10 @@ class SettingsWindow(ctk.CTkToplevel):
     def _save_map_tracker_opts(self) -> None:
         self.app.cfg["map_tracker_enabled"] = bool(self.var_map_tracker.get())
         self.app.cfg["map_xp_enabled"] = bool(self.var_map_xp.get())
+        if hasattr(self.app, "var_map_toast"):
+            self.app.var_map_toast.set(bool(self.var_map_tracker.get()))
+        if hasattr(self.app, "var_map_xp_tab"):
+            self.app.var_map_xp_tab.set(bool(self.var_map_xp.get()))
         sel_char = str(self.var_map_char.get()).strip()
         self.app.cfg["map_character_name"] = "" if sel_char == "(auto po XP)" else sel_char
         self.app._save_config()

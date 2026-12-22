@@ -392,6 +392,7 @@ class MapToastOverlay:
     def __init__(self, root: tk.Misc) -> None:
         self.root = root
         self._after_id = None
+        self.visible: bool = False
 
         self.window = tk.Toplevel(root)
         self.window.overrideredirect(True)
@@ -428,6 +429,7 @@ class MapToastOverlay:
             self._after_id = None
 
     def hide(self) -> None:
+        self.visible = False
         self.cancel_timers()
         try:
             self.window.withdraw()
@@ -452,10 +454,93 @@ class MapToastOverlay:
         self.window.geometry(f"{w}x{h}+{x}+24")
         self.window.deiconify()
         set_click_through(self.hwnd, True)
+        self.visible = True
         self._after_id = self.root.after(duration_ms, self.hide)
 
     def destroy(self) -> None:
+        self.visible = False
         self.cancel_timers()
+        try:
+            self.window.destroy()
+        except Exception:
+            pass
+
+
+class MapLiveTimerOverlay:
+    """Kompaktowy, click-through licznik czasu bieżącej mapy w prawym górnym rogu ekranu."""
+
+    def __init__(self, root: tk.Misc) -> None:
+        self.root = root
+        self.visible: bool = False
+        self._last_text: str = ""
+        self._last_accent: str = ""
+        self._last_pos: tuple[int, int] = (-1, -1)
+
+        self.window = tk.Toplevel(root)
+        self.window.overrideredirect(True)
+        self.window.attributes("-topmost", True)
+        self.window.attributes("-alpha", 0.88)
+        self.window.configure(bg=THEME["BORDER_SUBTLE"])
+
+        outer = tk.Frame(self.window, bg=THEME["BG_ROOT"])
+        outer.pack(fill="both", expand=True, padx=1, pady=1)
+        self._accent = tk.Frame(outer, bg=THEME["TIER_A"], width=4)
+        self._accent.pack(side="left", fill="y")
+        self._lbl = tk.Label(
+            outer, text="", font=("Consolas", 11, "bold"),
+            fg=THEME["TEXT_MAIN"], bg=THEME["BG_ROOT"], padx=10, pady=5, anchor="w",
+        )
+        self._lbl.pack(side="left", fill="both", expand=True)
+
+        self.window.update_idletasks()
+        self.hwnd = ctypes.windll.user32.GetParent(self.window.winfo_id())
+        set_click_through(self.hwnd, True)
+        self.window.withdraw()
+
+    def update_live(self, state: str, area: str, elapsed_sec: float, screen_w: int, y_offset: int = 18) -> None:
+        from map_tracker import format_duration
+        if state == "active":
+            txt = f"🗺️ {area[:22]}   ⏱ {format_duration(elapsed_sec)}"
+            accent = THEME["TIER_A"]
+            fg = THEME["TEXT_MAIN"]
+        elif state == "paused":
+            txt = f"⏸ {area[:18]}  {format_duration(elapsed_sec)} (HO)"
+            accent = THEME["TIER_S"]
+            fg = THEME["TIER_S"]
+        else:
+            self.hide()
+            return
+
+        if txt != self._last_text or accent != self._last_accent:
+            self._lbl.configure(text=txt, fg=fg)
+            self._accent.configure(bg=accent)
+            self._last_text = txt
+            self._last_accent = accent
+            self.window.update_idletasks()
+
+        w = max(210, self.window.winfo_reqwidth())
+        h = max(30, self.window.winfo_reqheight())
+        x = max(10, int(screen_w) - w - 18)
+        y = max(8, int(y_offset))
+        if (x, y) != self._last_pos or not self.visible:
+            self.window.geometry(f"{w}x{h}+{x}+{y}")
+            self._last_pos = (x, y)
+        if not self.visible:
+            self.window.deiconify()
+            set_click_through(self.hwnd, True)
+            self.visible = True
+
+    def hide(self) -> None:
+        if not self.visible:
+            return
+        self.visible = False
+        try:
+            self.window.withdraw()
+        except Exception:
+            pass
+
+    def destroy(self) -> None:
+        self.visible = False
         try:
             self.window.destroy()
         except Exception:
